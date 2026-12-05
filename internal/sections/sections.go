@@ -19,8 +19,7 @@ import (
 // einem Dokument nimmt. Ändert sich etwas an Split oder Parse, steigt sie;
 // die Replica baut ihren Index dann neu. Fassung 2 (Task 046): eigene
 // Überschrift getrennt von denen darüber, Bezeichner zusätzlich aufgespalten.
-// Fassung 3 (Task 047): das Feld keywords aus dem Kopf.
-const Version = 3
+const Version = 2
 
 // Section ist ein Abschnitt eines Dokuments.
 type Section struct {
@@ -48,12 +47,10 @@ type Doc struct {
 	// erster Ebene, sonst der Dateiname.
 	Title       string
 	Description string
-	// Questions, Hints und Keywords sind die Werte aus dem Frontmatter, je
-	// ein Text oder eine Liste von Texten. Keywords sind kurze Suchwörter,
-	// vor allem deutsch, dazu Synonyme (Task 047).
+	// Questions und Hints sind die Werte aus dem Frontmatter, je ein Text
+	// oder eine Liste von Texten.
 	Questions []string
 	Hints     []string
-	Keywords  []string
 	Sections  []Section
 }
 
@@ -66,7 +63,6 @@ func Parse(name, content string) Doc {
 		d.Description = text(fm["description"])
 		d.Questions = texts(fm["questions"])
 		d.Hints = texts(fm["hints"])
-		d.Keywords = texts(fm["keywords"])
 	}
 	if d.Title == "" {
 		for _, s := range d.Sections {

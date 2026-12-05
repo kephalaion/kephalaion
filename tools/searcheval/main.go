@@ -25,14 +25,10 @@ import (
 	"math"
 	"os"
 	"runtime/pprof"
-	"slices"
 	"sort"
 	"strings"
 
-	"github.com/kephalaion/kephalaion/internal/frontmatter"
 	"github.com/kephalaion/kephalaion/internal/node/replica"
-	"github.com/kephalaion/kephalaion/internal/sections"
-	"github.com/kephalaion/kephalaion/internal/sqlitedb"
 )
 
 // gold ist ein richtiger Abschnitt eines Falls.
@@ -148,19 +144,12 @@ func main() {
 	textHits := flag.Int("text-hits", replica.DefaultTextHits, "Treffer mit Text, wie bei search")
 	maxTokens := flag.Int("max-tokens", replica.DefaultMaxTokens, "Budget für den Text in Tokens, wie max_tokens bei search")
 	cpuProfile := flag.String("cpuprofile", "", "CPU-Profil in diese Datei schreiben")
-	keywordsPath := flag.String("keywords", "", "JSON {\"<name>\": [\"…\"]}: Schlagwörter in den Kopf der Dokumente der Kopie schreiben, Index neu bauen")
 	flag.Parse()
 	if *cpuProfile != "" {
 		f, err := os.Create(*cpuProfile)
 		if err == nil {
 			_ = pprof.StartCPUProfile(f)
 			defer pprof.StopCPUProfile()
-		}
-	}
-	if *keywordsPath != "" && *dbPath != "" {
-		if err := applyKeywords(context.Background(), *dbPath, *collection, *keywordsPath); err != nil {
-			fmt.Fprintln(os.Stderr, "searcheval:", err)
-			os.Exit(1)
 		}
 	}
 	if err := run(*goldPath, *goldCollection, *goldName, *dbPath, *paramsPath, *baselinePath, *out, *sweepPath, *rounds,
@@ -249,89 +238,6 @@ func run(goldPath, goldCollection, goldName, dbPath, paramsPath, baselinePath, o
 		}
 	}
 	return nil
-}
-
-// applyKeywords schreibt Schlagwörter (-keywords, je Name eine Liste) als
-// Feld keywords in den Kopf der Dokumente einer Collection in der Kopie der
-// Replica und verwirft die Fassung des Index, so dass prepare ihn mit der
-// Zerlegung des Nodes neu baut. Ein Dokument, das die Schlagwörter schon
-// trägt, bleibt; eines mit anderen keywords ist ein Fehler. Danach muss
-// sections.Parse genau diese Liste lesen.
-func applyKeywords(ctx context.Context, dbPath, collection, path string) error {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var kw map[string][]string
-	if err := json.Unmarshal(b, &kw); err != nil {
-		return fmt.Errorf("-keywords: %w", err)
-	}
-	db, err := sqlitedb.Open(ctx, dbPath)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	names := make([]string, 0, len(kw))
-	for n := range kw {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	changed := 0
-	for _, name := range names {
-		var content *string
-		err := db.QueryRowContext(ctx, `SELECT content FROM documents WHERE collection = ? AND name = ? AND deleted = 0`,
-			collection, name).Scan(&content)
-		if err != nil || content == nil {
-			return fmt.Errorf("-keywords: %s in %s: nicht gefunden (%v)", name, collection, err)
-		}
-		have := sections.Parse(name, *content).Keywords
-		if slices.Equal(have, kw[name]) {
-			continue
-		}
-		if have != nil {
-			return fmt.Errorf("-keywords: %s trägt schon andere keywords", name)
-		}
-		next, err := withKeywords(*content, kw[name])
-		if err != nil {
-			return fmt.Errorf("-keywords: %s: %w", name, err)
-		}
-		if got := sections.Parse(name, next).Keywords; !slices.Equal(got, kw[name]) {
-			return fmt.Errorf("-keywords: %s: gelesen %q statt %q", name, got, kw[name])
-		}
-		if _, err := db.ExecContext(ctx, `UPDATE documents SET content = ? WHERE collection = ? AND name = ? AND deleted = 0`,
-			next, collection, name); err != nil {
-			return err
-		}
-		changed++
-	}
-	if changed > 0 {
-		if _, err := db.ExecContext(ctx, `UPDATE db_info SET value = '' WHERE key = ?`, replica.KeySectionsVersion); err != nil {
-			return err
-		}
-	}
-	fmt.Printf("Schlagwörter: %d Dokumente in %s, %d neu geschrieben\n", len(names), collection, changed)
-	return nil
-}
-
-// withKeywords setzt die Zeile keywords als JSON-Liste (in YAML eine Liste
-// in Klammern) an den Anfang des Frontmatters; ohne Frontmatter entsteht
-// eines.
-func withKeywords(content string, kw []string) (string, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(kw); err != nil {
-		return "", err
-	}
-	line := "keywords: " + buf.String()
-	if _, ok, err := frontmatter.Parse([]byte(content)); ok {
-		if err != nil {
-			return "", fmt.Errorf("Frontmatter: %w", err)
-		}
-		i := strings.IndexByte(content, '\n')
-		return content[:i+1] + line + content[i+1:], nil
-	}
-	return "---\n" + line + "---\n" + content, nil
 }
 
 // prepare bringt den Index der Kopie auf die Fassung dieses Programms, wie

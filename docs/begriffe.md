@@ -717,7 +717,7 @@ Ausführlich: [`konzept.md`](konzept.md).
   `section`: eine Markdown-Überschrift samt Text bis zur nächsten Überschrift, außerhalb von
   Codeblöcken; Text vor der ersten Überschrift ist ein eigener Abschnitt. Er trägt die
   Überschrift, den Pfad der Überschriften darüber (`headings`) und einen **anchor**. Die
-  Zerlegung hat eine Fassung (`sections.Version`, seit Task 047 die 3); ändert sie sich, baut der
+  Zerlegung hat eine Fassung (`sections.Version`, seit Task 046 die 2); ändert sie sich, baut der
   Node seinen Suchindex neu.
 - **anchor** (Anker) — Kennung eines **section** in seinem Dokument, eindeutig je Dokument,
   gebildet aus der Überschrift wie bei GitHub (klein, Leerzeichen zu `-`, Satzzeichen weg, bei
@@ -728,12 +728,6 @@ Ausführlich: [`konzept.md`](konzept.md).
   (`heading`, `headings`, `anchor`) und `excerpt`; die besten drei einer Antwort dazu `text`, den
   Abschnitt selbst, gekürzt mit `truncated`, wenn `max_tokens` nicht reicht. Von einem Dokument
   ein Treffer je Antwort (bis Task 046 drei).
-- **keywords** (Schlagwörter) — Feld im **frontmatter** eines Dokuments unter **docs/** (Task
-  047): eine Liste kurzer Suchwörter, vor allem deutsch, dazu Synonyme, die ein Nutzer tippen
-  würde, um das Dokument zu finden; k-playbook schreibt sie aus dem Dokument. **search** indiziert
-  sie in einer eigenen Spalte als Feld des Dokuments wie `questions`, mit niedrigem Gewicht. Ein
-  Text zählt als Liste aus einem Eintrag; was kein Text ist, wird übergangen. Gilt seit
-  `sections.Version` 3.
 - **search** — Werkzeug des Nodes (Task 033): Volltextsuche über **docs/** der lesbaren
   Collections, aus der Replica mit FTS5 (`porter unicode61`). Eingabe `query` oder mehrere
   Formulierungen in `queries` (höchstens 5, die erste zählt am meisten; einfache Wörter, eine

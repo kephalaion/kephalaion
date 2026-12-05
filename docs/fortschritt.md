@@ -1,6 +1,6 @@
 # Fortschritt
 
-Stand: 2026-12-05 (Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
+Stand: 2026-12-05 (Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
 Gewichte je Spalte, `queries`, Text der besten Abschnitte — Etappen 1–6 ausgeführt, Abnahme am
 Goldset erfüllt, mit `make dev-install` am Node; Rang und Text in einer neuen Sitzung sind
 Nacharbeit des Nutzers; 2026-11-26: Task 045 VS Code: der Baum zeigt ohne Einstellung nur die Collection des
@@ -471,6 +471,15 @@ ist Nacharbeit des Nutzers)
     v0.4.0 am 2026-11-10, der k-playbook-Sitzung gemeldet.
 
 ## In Arbeit
+
+- **Task 047 (`047-suchfeld-keywords`) — Suchfeld `keywords` im Kopf** (2026-12-05, Etappen
+  1–3 ausgeführt, Etappe 4 entfällt; `docs/indizierung.md`, „Entschieden am 2026-12-05“):
+  - Spalte `keywords` im Index als Feld des Dokuments gebaut, Schlagwörter für die Messung von
+    isolierten Sub-Agenten allein aus den Dokumenten erzeugt, am Goldset gemessen;
+  - kein Gewinn für deutsche Fragen im Wortlaut, Bezeichner leicht schlechter: nicht eingebaut,
+    Code und Begriff zurückgenommen, Meldung an k-playbook; Messbericht unter
+    `keph:/results/2026-12-05-suchfeld-keywords.md`;
+  - bleibt: Das Messprogramm prüft die Nebenbedingung auch für `multi`.
 
 - **Task 046 (`046-lokale-suche-verbessern`) — lokale Suche verbessern** (2026-12-05, Etappen
   1–6 ausgeführt; `docs/indizierung.md`, „Entschieden am 2026-12-05“, „Suche messen“):

@@ -190,6 +190,14 @@ Entscheidungen 21 und 22 vom 2026-11-10 ab.
 - **Index:** Spalten `heading` (die eigene Überschrift) und `idents` (die Formen der Bezeichner
   aus Überschrift und Text) neu; `headings` hält nur noch die Überschriften darüber.
   `sections.Version` 2; der Neubau des Index schließt mit FTS5 `optimize`.
+- **Kein Feld `keywords` (Task 047,
+  `keph:/user/kamran/tasks/047-suchfeld-keywords.md`):** Schlagwörter im Kopf (deutsche
+  Suchwörter und Synonyme, aus dem Dokument allein erzeugt) als eigene, niedrig gewichtete
+  Spalte des Index wurden gebaut und am Goldset gemessen. Deutsche Fragen im Wortlaut fanden
+  damit nicht messbar öfter den richtigen Abschnitt — bei keinem Gewicht, auch nicht mit
+  einfachen Wortvarianten —, weil die Schlagwörter ein Feld des Dokuments sind und den Abschnitt
+  nicht wählen; Bezeichner-Fragen wurden leicht schlechter. Das Feld wird nicht indiziert, der
+  Code ist zurückgenommen. Zahlen im Messbericht (`keph:/results/2026-12-05-suchfeld-keywords.md`).
 
 ## Struktur unter `docs/`
 
