@@ -143,3 +143,55 @@ func TestIndexVersion(t *testing.T) {
 		t.Errorf("Fassung %q, %v", v, err)
 	}
 }
+
+// Die Spalten je Abschnitt (Fassung 2): eigene Überschrift getrennt von denen
+// darüber, Bezeichner in zusätzlichen Formen; ein Index mit dem Schema einer
+// älteren Fassung wird beim Neubau neu angelegt.
+func TestIndexColumns(t *testing.T) {
+	r := readReplica(t, 10, row("d1", "w", "docs/guide.md", 1, 1,
+		"# Top\nintro\n## Keys\nSet CACHE_FLUSH_LIMIT and call fooBarService.\n"))
+	col := func(column, match string) []string {
+		t.Helper()
+		rows, err := r.db.Query(`SELECT s.anchor FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid
+			WHERE sections_fts MATCH ? ORDER BY s.ord`, column+" : "+match)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var a string
+			if err := rows.Scan(&a); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, a)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		column, match string
+		want          []string
+	}{
+		{"heading", "keys", []string{"keys"}},
+		{"headings", "top", []string{"keys"}},
+		{"headings", "keys", nil},
+		{"idents", "cacheflushlimit", []string{"keys"}},
+		{"idents", `"foo bar service"`, []string{"keys"}},
+	} {
+		if got := col(c.column, c.match); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s : %s = %v, erwartet %v", c.column, c.match, got, c.want)
+		}
+	}
+	// Ein Index nach altem Schema (ohne heading, idents) und alter Fassung.
+	if _, err := r.db.Exec(`DROP TABLE sections_fts; CREATE VIRTUAL TABLE sections_fts USING fts5(title, headings,
+		questions, description, hints, body, tokenize = 'porter unicode61'); DELETE FROM sections;
+		UPDATE db_info SET value = '1' WHERE key = ?`, KeySectionsVersion); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.EnsureIndex(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := col("heading", "keys"); !reflect.DeepEqual(got, []string{"keys"}) {
+		t.Errorf("nach Neubau: %v", got)
+	}
+}

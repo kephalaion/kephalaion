@@ -10,9 +10,10 @@ import (
 	"github.com/kephalaion/kephalaion/internal/fusion"
 )
 
-// Suche im Volltextindex über docs/ (Task 033, index.go): FTS5 mit bm25(),
-// Gewichte nach docs/indizierung.md, Entscheidung 12 — Titel, Überschriften
-// und questions hoch, description und hints mittel, der Text normal.
+// Suche im Volltextindex über docs/ (Task 033, Task 046, index.go): FTS5 mit
+// bm25(), Teilanfragen je Formulierung (query.go), zusammengeführt per
+// gewichteter RRF (internal/fusion); Gewichte und Parameter nach Messung
+// (docs/indizierung.md, „Suche messen“).
 
 // MaxQueryWords begrenzt die Wörter einer Anfrage; der Rest fällt weg.
 const MaxQueryWords = 32
@@ -22,9 +23,14 @@ const MaxQueryWords = 32
 // (DefaultSearchParams) sind die gemessenen. Die JSON-Namen sind die des
 // Messprogramms (-params).
 type SearchParams struct {
-	// Weights sind die Gewichte der Spalten von sections_fts in bm25(), in
-	// ihrer Reihenfolge: title, headings, questions, description, hints, body.
-	Weights [6]float64 `json:"weights"`
+	// Weights sind die Gewichte der Spalten von sections_fts in bm25().
+	Weights ColumnWeights `json:"weights"`
+	// LeadDoc und OtherDoc sind die Faktoren, mit denen die Felder des
+	// Dokuments (title, questions, description, hints) in den Rang eines
+	// Abschnitts eingehen: beim ersten Abschnitt LeadDoc, sonst OtherDoc.
+	// So heben sie nicht jeden Abschnitt eines Dokuments gleich.
+	LeadDoc  float64 `json:"lead_doc"`
+	OtherDoc float64 `json:"other_doc"`
 	// MaxHitsPerDocument ist, wie viele Abschnitte eines Dokuments eine
 	// Liste höchstens trägt.
 	MaxHitsPerDocument int `json:"max_hits_per_document"`
@@ -38,6 +44,9 @@ type SearchParams struct {
 	WeightIdent float64 `json:"weight_ident"`
 	// IdentParts: Die OR-Anfrage trägt auch die Teilwörter der Bezeichner.
 	IdentParts bool `json:"ident_parts"`
+	// IdentForms: Ein Bezeichner trifft auch seine Formen in der Spalte
+	// idents (zusammengeschrieben, Teilwörter von camelCase).
+	IdentForms bool `json:"ident_forms"`
 	// IdentFirst: Treffer der Bezeichner-Anfrage stehen vor allen anderen.
 	IdentFirst bool `json:"ident_first"`
 	// RRFK ist k der Reciprocal Rank Fusion.
@@ -46,32 +55,55 @@ type SearchParams struct {
 	Depth int `json:"depth"`
 }
 
-// DefaultSearchParams liefert die Standardwerte der Suche: Titel,
-// Überschriften und questions hoch, description und hints mittel, der Text
-// normal (Entscheidung 12); höchstens drei Abschnitte je Dokument
-// (Entscheidung 21).
+// ColumnWeights sind die Gewichte der Spalten von sections_fts.
+type ColumnWeights struct {
+	Title       float64 `json:"title"`
+	Headings    float64 `json:"headings"`
+	Questions   float64 `json:"questions"`
+	Description float64 `json:"description"`
+	Hints       float64 `json:"hints"`
+	Body        float64 `json:"body"`
+	Heading     float64 `json:"heading"`
+	Idents      float64 `json:"idents"`
+}
+
+// DefaultSearchParams liefert die Standardwerte der Suche, gewählt am
+// Goldset auf dem Dev-Split (docs/indizierung.md, „Suche messen“): die eigene
+// Überschrift, Titel und questions hoch, die Überschriften darüber und
+// description niedrig, der Text halb; die Felder des Dokuments zählen in
+// jedem Abschnitt halb; ein Abschnitt je Dokument; alle Begriffe zugleich
+// vor irgendeinem.
 func DefaultSearchParams() SearchParams {
 	return SearchParams{
-		Weights:            [6]float64{8, 8, 8, 3, 3, 1},
-		MaxHitsPerDocument: 3,
+		Weights: ColumnWeights{Title: 8, Headings: 1, Questions: 8, Description: 1, Hints: 3, Body: 0.5, Heading: 8,
+			Idents: 0},
+		LeadDoc:            0.5,
+		OtherDoc:           0.5,
+		MaxHitsPerDocument: 1,
 		StopWords:          true,
 		WeightAll:          1,
 		WeightAny:          0.5,
 		WeightIdent:        1,
 		IdentParts:         true,
+		IdentForms:         true,
 		RRFK:               1,
 		Depth:              50,
 	}
 }
 
-// searchSQL ist die Anfrage an den Index mit den Gewichten aus p.
+// searchSQL ist die Anfrage an den Index mit den Gewichten aus p: der Rang
+// des Abschnitts aus seinen eigenen Spalten, dazu der Rang aus den Feldern
+// des Dokuments mit LeadDoc beim ersten Abschnitt, sonst OtherDoc. bm25()
+// ist negativ, kleiner ist besser.
 func searchSQL(p SearchParams) string {
 	w := p.Weights
 	return fmt.Sprintf(`SELECT s.id, s.name, s.anchor, s.heading, s.headings, s.title, s.description
 	FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid
 	WHERE sections_fts MATCH ? AND s.collection = ? AND s.name >= ? AND s.name < ?
-	ORDER BY bm25(sections_fts, %g, %g, %g, %g, %g, %g), s.name, s.ord
-	LIMIT ?`, w[0], w[1], w[2], w[3], w[4], w[5])
+	ORDER BY bm25(sections_fts, 0, %g, 0, 0, 0, %g, %g, %g)
+		+ (CASE WHEN s.ord = 0 THEN %g ELSE %g END) * bm25(sections_fts, %g, 0, %g, %g, %g, 0, 0, 0), s.name, s.ord
+	LIMIT ?`, w.Headings, w.Body, w.Heading, w.Idents, p.LeadDoc, p.OtherDoc, w.Title, w.Questions, w.Description,
+		w.Hints)
 }
 
 // qExcerpt ist der Auszug eines Abschnitts zu einer Anfrage. Er wird nur für
@@ -136,17 +168,17 @@ func (r *Replica) Search(ctx context.Context, collection, prefix string, queries
 		if len(pq.terms) == 0 {
 			continue
 		}
-		if _, err := run(pq.allMatch(), p.WeightAll); err != nil {
+		if _, err := run(pq.allMatch(p.IdentForms), p.WeightAll); err != nil {
 			return nil, err
 		}
-		keys, err := run(pq.identMatch(), p.WeightIdent)
+		keys, err := run(pq.identMatch(p.IdentForms), p.WeightIdent)
 		if err != nil {
 			return nil, err
 		}
 		for _, k := range keys {
 			identKeys[k] = true
 		}
-		if _, err := run(pq.anyMatch(p.IdentParts), p.WeightAny); err != nil {
+		if _, err := run(pq.anyMatch(p.IdentParts, p.IdentForms), p.WeightAny); err != nil {
 			return nil, err
 		}
 	}

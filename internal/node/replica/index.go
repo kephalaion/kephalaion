@@ -41,15 +41,30 @@ CREATE TABLE sections (
 );
 CREATE INDEX sections_doc ON sections(doc_id);
 CREATE INDEX sections_name ON sections(collection, name);
-CREATE VIRTUAL TABLE sections_fts USING fts5(title, headings, questions, description, hints, body,
+CREATE VIRTUAL TABLE sections_fts USING fts5(title, headings, questions, description, hints, body, heading, idents,
   tokenize = 'porter unicode61');
 `
+
+// Die Spalten von sections_fts (Fassung 2 der Zerlegung, Task 046): title,
+// questions, description und hints gehören dem Dokument und stehen an jedem
+// Abschnitt; headings sind die Überschriften über dem Abschnitt, heading
+// seine eigene, body sein Text, idents die Bezeichner aus Überschrift und
+// Text in zusätzlichen Formen (identIndexText). Neue Spalten kommen hinten
+// dazu: Ein älteres Binary schreibt seine Spalten mit Namen und läuft weiter.
+
+// qIndexDrop entfernt den Index; ensureIndex legt ihn danach mit indexSchema
+// neu an, so folgt das Schema der Fassung der Zerlegung.
+const qIndexDrop = `DROP TABLE IF EXISTS sections_fts; DROP TABLE IF EXISTS sections`
+
+// qIndexOptimize legt die Segmente des Index zu einem zusammen: nach einem
+// Neubau, der sonst viele kleine hinterließe.
+const qIndexOptimize = `INSERT INTO sections_fts(sections_fts) VALUES('optimize')`
 
 const (
 	qSecInsert = `INSERT INTO sections (doc_id, collection, name, ord, anchor, heading, headings, title, description)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	qFTSInsert = `INSERT INTO sections_fts (rowid, title, headings, questions, description, hints, body)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`
+	qFTSInsert = `INSERT INTO sections_fts (rowid, title, headings, questions, description, hints, body, heading, idents)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	qFTSDeleteDoc  = `DELETE FROM sections_fts WHERE rowid IN (SELECT id FROM sections WHERE doc_id = ?)`
 	qSecDeleteDoc  = `DELETE FROM sections WHERE doc_id = ?`
 	qFTSDeleteOf   = `DELETE FROM sections_fts WHERE rowid IN (SELECT id FROM sections WHERE collection = ?)`
@@ -102,8 +117,12 @@ func reindexRow(ctx context.Context, tx *sql.Tx, row contract.Row) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, qFTSInsert, id, d.Title, strings.Join(s.Headings, "\n"), questions,
-			d.Description, hints, s.Body); err != nil {
+		var parents []string
+		if len(s.Headings) > 0 && s.Heading != "" {
+			parents = s.Headings[:len(s.Headings)-1]
+		}
+		if _, err := tx.ExecContext(ctx, qFTSInsert, id, d.Title, strings.Join(parents, "\n"), questions,
+			d.Description, hints, s.Body, s.Heading, identIndexText(s.Heading+"\n"+s.Body)); err != nil {
 			return fmt.Errorf("Index für %s schreiben: %w", row.Name, err)
 		}
 	}
@@ -130,9 +149,17 @@ func dropIndex(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+// EnsureIndex bringt den Index auf die Fassung dieses Binarys, wie es der
+// nächste Abgleich täte (ensureIndex) — für das Messprogramm, das eine Kopie
+// einer Replica ohne Hub misst.
+func (r *Replica) EnsureIndex(ctx context.Context) error {
+	return r.inTx(ctx, func(tx *sql.Tx) error { return ensureIndex(ctx, tx) })
+}
+
 // ensureIndex baut den Index aus den Zeilen der Replica neu, wenn die
 // Fassung der Zerlegung in db_info nicht die dieses Binarys ist, und schreibt
-// die Fassung.
+// die Fassung. Die Tabellen entstehen dabei neu aus indexSchema; danach
+// werden die Segmente zusammengelegt.
 func ensureIndex(ctx context.Context, tx *sql.Tx) error {
 	var have string
 	if err := tx.QueryRowContext(ctx, qInfoGet, KeySectionsVersion).Scan(&have); err != nil {
@@ -142,8 +169,10 @@ func ensureIndex(ctx context.Context, tx *sql.Tx) error {
 	if have == want {
 		return nil
 	}
-	if err := dropIndex(ctx, tx); err != nil {
-		return err
+	for _, q := range []string{qIndexDrop, indexSchema} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("Index neu anlegen: %w", err)
+		}
 	}
 	rows, err := tx.QueryContext(ctx, qDocsIndexable)
 	if err != nil {
@@ -167,8 +196,37 @@ func ensureIndex(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
+	if _, err := tx.ExecContext(ctx, qIndexOptimize); err != nil {
+		return fmt.Errorf("Index zusammenlegen: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, qInfoSet, KeySectionsVersion, want); err != nil {
 		return fmt.Errorf("db_info schreiben: %w", err)
 	}
 	return nil
+}
+
+// identIndexText liefert die Bezeichner eines Textes in den Formen, die der
+// Tokenizer sonst nicht sähe: zusammengeschrieben (CACHE_FLUSH_LIMIT →
+// cacheflushlimit, so trifft der ganze Bezeichner) und in Teilwörtern
+// (OrderLineService → order line service, so treffen seine Teile). Je Form eine
+// Zeile, jede einmal.
+func identIndexText(text string) string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(s string) {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, f := range strings.Fields(text) {
+		tok := strings.TrimFunc(f, func(r rune) bool { return !isWordRune(r) })
+		if tok == "" || !isIdent(tok) {
+			continue
+		}
+		for _, form := range identForms(tok) {
+			add(form)
+		}
+	}
+	return strings.Join(out, "\n")
 }

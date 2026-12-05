@@ -17,8 +17,9 @@ import (
 
 // Version ist die Fassung der Zerlegung und der Felder, die der Index aus
 // einem Dokument nimmt. Ändert sich etwas an Split oder Parse, steigt sie;
-// die Replica baut ihren Index dann neu.
-const Version = 1
+// die Replica baut ihren Index dann neu. Fassung 2 (Task 046): eigene
+// Überschrift getrennt von denen darüber, Bezeichner zusätzlich aufgespalten.
+const Version = 2
 
 // Section ist ein Abschnitt eines Dokuments.
 type Section struct {

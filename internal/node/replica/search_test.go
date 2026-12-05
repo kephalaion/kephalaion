@@ -21,7 +21,7 @@ func TestParseQuery(t *testing.T) {
 			ident: `"index.md"`},
 		"CACHE_FLUSH_LIMIT": {all: `"CACHE_FLUSH_LIMIT"`, any: `"CACHE_FLUSH_LIMIT" OR "CACHE" OR "FLUSH" OR "LIMIT"`,
 			ident: `"CACHE_FLUSH_LIMIT"`},
-		"where is fooBarService used": {all: `"fooBarService"`, any: `"fooBarService"`, ident: `"fooBarService"`},
+		"where is fooBarService used": {all: `"fooBarService"`, any: `"fooBarService" OR "foo" OR "Bar" OR "Service"`, ident: `"fooBarService"`},
 		"port 10.0.0.5:4711 v2":       {all: `"port" AND "10.0.0.5:4711" AND "v2"`, any: `"port" OR "10.0.0.5:4711" OR "10" OR "0" OR "5" OR "4711" OR "v2"`, ident: `"10.0.0.5:4711" OR "v2"`},
 		// Text in Anführungszeichen ist eine Phrase, ein " darin wird verdoppelt.
 		`error „Upload quota reached“ now`: {all: `"error" AND "Upload quota reached" AND "now"`,
@@ -29,17 +29,17 @@ func TestParseQuery(t *testing.T) {
 		` ?! `: {},
 	} {
 		q := parseQuery(in, true)
-		if got := q.allMatch(); got != w.all {
+		if got := q.allMatch(false); got != w.all {
 			t.Errorf("allMatch(%q) = %s, erwartet %s", in, got, w.all)
 		}
-		if got := q.anyMatch(true); got != w.any {
+		if got := q.anyMatch(true, false); got != w.any {
 			t.Errorf("anyMatch(%q) = %s, erwartet %s", in, got, w.any)
 		}
-		if got := q.identMatch(); got != w.ident {
+		if got := q.identMatch(false); got != w.ident {
 			t.Errorf("identMatch(%q) = %s, erwartet %s", in, got, w.ident)
 		}
 	}
-	if got := parseQuery("the install", false).allMatch(); got != `"the" AND "install"` {
+	if got := parseQuery("the install", false).allMatch(false); got != `"the" AND "install"` {
 		t.Errorf("ohne Füllwörter-Filter: %s", got)
 	}
 	var many strings.Builder
@@ -52,6 +52,23 @@ func TestParseQuery(t *testing.T) {
 	}
 	if HasTerms(" ?! ") || !HasTerms("the") {
 		t.Error("HasTerms")
+	}
+}
+
+// Mit den Formen der Bezeichner: zusammengeschrieben und Teilwörter von
+// camelCase, wie die Spalte idents sie hält.
+func TestQueryForms(t *testing.T) {
+	q := parseQuery("CACHE_FLUSH_LIMIT in fooBarService", true)
+	if got, want := q.identMatch(true), `("CACHE_FLUSH_LIMIT" OR "cacheflushlimit") OR ("fooBarService" OR "foo bar service")`; got != want {
+		t.Errorf("identMatch = %s", got)
+	}
+	if got, want := q.anyMatch(true, true), `("CACHE_FLUSH_LIMIT" OR "cacheflushlimit") OR "CACHE" OR "FLUSH" OR "LIMIT" OR `+
+		`("fooBarService" OR "foo bar service") OR "foo" OR "Bar" OR "Service"`; got != want {
+		t.Errorf("anyMatch = %s", got)
+	}
+	if got := identIndexText("# Use fooBarService\nSet CACHE_FLUSH_LIMIT, then fooBarService and plain words."); got !=
+		"foo bar service\ncacheflushlimit" {
+		t.Errorf("identIndexText = %q", got)
 	}
 }
 
@@ -78,8 +95,8 @@ func TestIdent(t *testing.T) {
 	}
 }
 
-// Rang nach bm25 mit Gewichten, höchstens drei Abschnitte je Dokument,
-// path grenzt ein, Felder des Dokuments an jedem Treffer.
+// Rang nach bm25 mit Gewichten, höchstens MaxHitsPerDocument Abschnitte je
+// Dokument, path grenzt ein, Felder des Dokuments an jedem Treffer.
 func TestSearch(t *testing.T) {
 	many := "---\ntitle: Many\n---\n"
 	for _, h := range []string{"One", "Two", "Three", "Four", "Five"} {
@@ -93,7 +110,9 @@ func TestSearch(t *testing.T) {
 		row("d4", "v", "docs/x.md", 4, 1, "# X\nreplica sync\n"),
 	)
 	ctx := context.Background()
-	hits, err := r.Search(ctx, "w", "docs/", []string{"how does the replica sync?"}, 10, DefaultSearchParams())
+	p := DefaultSearchParams()
+	p.MaxHitsPerDocument = 3
+	hits, err := r.Search(ctx, "w", "docs/", []string{"how does the node sync its replica?"}, 10, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +125,7 @@ func TestSearch(t *testing.T) {
 	if len(hits) == 0 || hits[0].Name != "docs/manual/sync.md" {
 		t.Fatalf("erster Treffer: %v", got)
 	}
-	if perDoc["docs/generated/many.md"] != DefaultSearchParams().MaxHitsPerDocument || perDoc["docs/other.md"] != 1 {
+	if perDoc["docs/generated/many.md"] != p.MaxHitsPerDocument || perDoc["docs/other.md"] != 1 {
 		t.Errorf("je Dokument: %v", got)
 	}
 	h := hits[0]
@@ -119,7 +138,7 @@ func TestSearch(t *testing.T) {
 		}
 	}
 	// path und limit.
-	hits, err = r.Search(ctx, "w", "docs/generated/", []string{"replica"}, 2, DefaultSearchParams())
+	hits, err = r.Search(ctx, "w", "docs/generated/", []string{"replica"}, 2, p)
 	if err != nil || len(hits) != 2 || hits[0].Name != "docs/generated/many.md" {
 		t.Errorf("path/limit: %+v %v", hits, err)
 	}
@@ -128,5 +147,35 @@ func TestSearch(t *testing.T) {
 	}
 	if hits, _ := r.Search(ctx, "w", "docs/", []string{"", " ?! "}, 10, DefaultSearchParams()); len(hits) != 0 {
 		t.Errorf("leer: %+v", hits)
+	}
+}
+
+// Die Felder des Dokuments heben mit LeadDoc den ersten Abschnitt, mit
+// OtherDoc die übrigen; ein Bezeichner trifft über seine Form in idents.
+func TestSearchLeadAndIdents(t *testing.T) {
+	r := readReplica(t, 10,
+		row("d1", "w", "docs/rotation.md", 1, 1, "---\ntitle: Token rotation\n---\n# Overview\nGeneral text.\n"+
+			"## Steps\nRun the command.\n## Rotation schedule\nEvery rotation runs weekly.\n"),
+		row("d2", "w", "docs/config.md", 2, 1, "# Config\nSet cacheFlushLimit before start.\n"),
+	)
+	ctx := context.Background()
+	p := DefaultSearchParams()
+	p.LeadDoc, p.OtherDoc, p.MaxHitsPerDocument = 1, 0, 3
+	hits, err := r.Search(ctx, "w", "docs/", []string{"rotation"}, 10, p)
+	if err != nil || len(hits) < 2 {
+		t.Fatalf("%+v %v", hits, err)
+	}
+	// Steps trägt rotation nur über den Titel des Dokuments: Mit OtherDoc 0
+	// zählt er dort nicht, der Abschnitt mit eigenem Vorkommen geht vor.
+	var order []string
+	for _, h := range hits {
+		order = append(order, h.Anchor)
+	}
+	if want := []string{"overview", "rotation-schedule", "steps"}; !reflect.DeepEqual(order, want) {
+		t.Errorf("Reihenfolge %v, erwartet %v", order, want)
+	}
+	hits, err = r.Search(ctx, "w", "docs/", []string{"CACHE_FLUSH_LIMIT"}, 10, DefaultSearchParams())
+	if err != nil || len(hits) != 1 || hits[0].Name != "docs/config.md" {
+		t.Errorf("Bezeichner über idents: %+v %v", hits, err)
 	}
 }

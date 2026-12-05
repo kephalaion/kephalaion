@@ -22,9 +22,41 @@ type term struct {
 	parts []string
 }
 
-// fts ist der Begriff als String in FTS5: in Anführungszeichen, ein '"'
-// darin verdoppelt; so fällt jedes Sonderzeichen aus der Syntax heraus.
-func (t term) fts() string { return `"` + strings.ReplaceAll(t.text, `"`, `""`) + `"` }
+// quote ist Text als String in FTS5: in Anführungszeichen, ein '"' darin
+// verdoppelt; so fällt jedes Sonderzeichen aus der Syntax heraus.
+func quote(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+
+// fts ist der Begriff als Ausdruck in FTS5. Mit alt trägt ein Bezeichner
+// auch seine Formen aus identForms, wie sie die Spalte idents hält:
+// ("CACHE_FLUSH_LIMIT" OR "cacheflushlimit").
+func (t term) fts(alt bool) string {
+	if !alt || !isIdent(t.text) {
+		return quote(t.text)
+	}
+	forms := []string{quote(t.text)}
+	for _, f := range identForms(t.text) {
+		forms = append(forms, quote(f))
+	}
+	if len(forms) == 1 {
+		return forms[0]
+	}
+	return "(" + strings.Join(forms, " OR ") + ")"
+}
+
+// identForms sind die zusätzlichen Formen eines Bezeichners im Index:
+// zusammengeschrieben, wenn er aus mehreren Wörtern besteht, und in
+// Teilwörtern, wenn camelCase ihn teilt — klein geschrieben.
+func identForms(tok string) []string {
+	var out []string
+	ws := words(tok)
+	if len(ws) > 1 {
+		out = append(out, strings.ToLower(strings.Join(ws, "")))
+	}
+	if parts := identParts(tok); len(parts) > len(ws) {
+		out = append(out, strings.ToLower(strings.Join(parts, " ")))
+	}
+	return out
+}
 
 // parsedQuery ist eine zerlegte Formulierung.
 type parsedQuery struct {
@@ -211,33 +243,39 @@ func (q parsedQuery) identTerms() []term {
 	return out
 }
 
-// allMatch verlangt alle Begriffe zugleich (AND); leer ohne Begriff.
-func (q parsedQuery) allMatch() string {
+// allMatch verlangt alle Begriffe zugleich (AND); leer ohne Begriff. alt
+// wie bei term.fts.
+func (q parsedQuery) allMatch(alt bool) string {
 	var s []string
 	for _, t := range q.terms {
-		s = append(s, t.fts())
+		s = append(s, t.fts(alt))
 	}
 	return strings.Join(s, " AND ")
 }
 
 // anyMatch verlangt irgendeinen Begriff (OR); mit parts zusätzlich die
-// Teilwörter jeder Phrase, ohne Füllwörter.
-func (q parsedQuery) anyMatch(parts bool) string {
+// Teilwörter jedes Bezeichners und jeder Phrase, ohne Füllwörter. alt wie
+// bei term.fts.
+func (q parsedQuery) anyMatch(parts, alt bool) string {
 	var s []string
 	seen := map[string]bool{}
 	add := func(t term) {
 		k := strings.ToLower(t.text)
 		if !seen[k] {
 			seen[k] = true
-			s = append(s, t.fts())
+			s = append(s, t.fts(alt))
 		}
 	}
 	for _, t := range q.terms {
 		add(t)
-		if !parts || len(t.parts) < 2 {
+		ps := t.parts
+		if isIdent(t.text) {
+			ps = identParts(t.text)
+		}
+		if !parts || len(ps) < 2 {
 			continue
 		}
-		for _, p := range t.parts {
+		for _, p := range ps {
 			if !stopWords[strings.ToLower(p)] {
 				add(term{text: p, parts: []string{p}})
 			}
@@ -247,11 +285,11 @@ func (q parsedQuery) anyMatch(parts bool) string {
 }
 
 // identMatch verlangt irgendeinen Bezeichner als Phrase (OR); leer ohne
-// Bezeichner.
-func (q parsedQuery) identMatch() string {
+// Bezeichner. alt wie bei term.fts.
+func (q parsedQuery) identMatch(alt bool) string {
 	var s []string
 	for _, t := range q.identTerms() {
-		s = append(s, t.fts())
+		s = append(s, t.fts(alt))
 	}
 	return strings.Join(s, " OR ")
 }

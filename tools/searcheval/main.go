@@ -232,9 +232,10 @@ func run(goldPath, goldCollection, goldName, dbPath, paramsPath, baselinePath, o
 	return nil
 }
 
-// prepare bringt den Index der Kopie auf die Fassung dieses Programms.
+// prepare bringt den Index der Kopie auf die Fassung dieses Programms, wie
+// es der nächste Abgleich des Nodes täte.
 func prepare(ctx context.Context, r *replica.Replica) error {
-	return nil
+	return r.EnsureIndex(ctx)
 }
 
 func strictUnmarshal(b []byte, v any) error {
@@ -589,7 +590,8 @@ func violations(res, base []result) []string {
 	return out
 }
 
-// with setzt einen Parameter über seinen JSON-Namen.
+// with setzt einen Parameter über seinen JSON-Namen; ein Punkt geht eine
+// Ebene tiefer (weights.body).
 func with(p replica.SearchParams, name string, value json.RawMessage) (replica.SearchParams, error) {
 	b, err := json.Marshal(p)
 	if err != nil {
@@ -599,10 +601,22 @@ func with(p replica.SearchParams, name string, value json.RawMessage) (replica.S
 	if err := json.Unmarshal(b, &m); err != nil {
 		return p, err
 	}
-	if _, ok := m[name]; !ok {
+	outer, inner, nested := strings.Cut(name, ".")
+	if _, ok := m[outer]; !ok {
 		return p, fmt.Errorf("Parameter %q gibt es nicht", name)
 	}
-	m[name] = value
+	if nested {
+		sub := map[string]json.RawMessage{}
+		if err := json.Unmarshal(m[outer], &sub); err != nil {
+			return p, fmt.Errorf("Parameter %q: %w", name, err)
+		}
+		if _, ok := sub[inner]; !ok {
+			return p, fmt.Errorf("Parameter %q gibt es nicht", name)
+		}
+		sub[inner] = value
+		value, _ = json.Marshal(sub)
+	}
+	m[outer] = value
 	b, _ = json.Marshal(m)
 	var q replica.SearchParams
 	if err := strictUnmarshal(b, &q); err != nil {
