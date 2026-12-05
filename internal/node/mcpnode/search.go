@@ -35,6 +35,7 @@ type SearchInput struct {
 	Collection string   `json:"collection,omitempty" jsonschema:"<hub>:<collection> oder <hub>:, Hub-Teil entbehrlich bei nur einem Hub; leer alle lesbaren Collections aller angemeldeten Hubs"`
 	Path       string   `json:"path,omitempty" jsonschema:"nur unter diesem Verzeichnis: docs oder darunter, etwa docs/manual"`
 	Limit      int      `json:"limit,omitempty" jsonschema:"höchstens so viele Treffer je Collection, Standard 10, höchstens 50"`
+	MaxTokens  int      `json:"max_tokens,omitempty" jsonschema:"Budget für den Text der besten Treffer in Tokens (grob 4 Bytes), Standard 2000, höchstens 8000"`
 }
 
 // SearchOutput ist die Antwort von search: je Collection mit Treffern eine
@@ -62,6 +63,11 @@ type SearchHit struct {
 	Description string     `json:"description,omitempty"`
 	Section     HitSection `json:"section"`
 	Excerpt     string     `json:"excerpt"`
+	// Text ist der Abschnitt wie bei read mit section, nur bei den besten
+	// Treffern und solange max_tokens reicht; Truncated: an einer
+	// Zeilengrenze gekürzt.
+	Text      string `json:"text,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
 }
 
 // HitSection ist der Abschnitt eines Treffers: die Überschrift, der Pfad der
@@ -73,14 +79,17 @@ type HitSection struct {
 	Anchor   string   `json:"anchor"`
 }
 
-const searchDescription = "Volltextsuche über docs/ der lesbaren Collections (Replica, FTS5). query: einfache Wörter " +
-	"auf Englisch, Fragen gehen; keine Suchsyntax, die Wörter werden mit OR verbunden und nach Relevanz geordnet. " +
+const searchDescription = "Volltextsuche über docs/ der lesbaren Collections (Replica, FTS5). Mehrere Formulierungen " +
+	"derselben Frage in queries (höchstens 5, die erste zählt am meisten): zuerst eine kurze englische in einfachen " +
+	"Wörtern, Bezeichner und Fehlertexte wörtlich als eigene, gern eine aus anderem Blickwinkel; query nimmt eine " +
+	"einzelne. Keine Suchsyntax; Füllwörter fallen weg, Bezeichner und Text in Anführungszeichen gelten als Phrase. " +
 	"Treffer sind Abschnitte: je Collection eine Liste hits mit rank (ab 1), name, title, description, section " +
-	"(heading, headings, anchor) und excerpt; höchstens drei Abschnitte je Dokument. Zum Weiterlesen name und " +
-	"section.anchor an read geben (name, section). path grenzt auf ein Verzeichnis unter docs/ ein, limit (Standard " +
-	"10, höchstens 50) gilt je Collection. Ohne Treffer: hint auf docs/index.md, die Übersicht. index.md, " +
-	"docs/README.md und Mahnungen sind nie Treffer. Eigene Schreibvorgänge findet search sofort, Änderungen anderer " +
-	"erst nach dem Abgleich."
+	"(heading, headings, anchor) und excerpt; ein Abschnitt je Dokument. Die besten drei tragen text, den Abschnitt " +
+	"wie bei read, zusammen höchstens max_tokens (Standard 2000, höchstens 8000), truncated: an einer Zeilengrenze " +
+	"gekürzt. read mit name und section.anchor nur für Gekürztes, weitere Treffer oder Nachbarabschnitte. path grenzt " +
+	"auf ein Verzeichnis unter docs/ ein, limit (Standard 10, höchstens 50) gilt je Collection. Ohne Treffer: hint " +
+	"auf docs/index.md, die Übersicht. index.md, docs/README.md und Mahnungen sind nie Treffer. Eigene " +
+	"Schreibvorgänge findet search sofort, Änderungen anderer erst nach dem Abgleich."
 
 func (n *Node) search(ctx context.Context, req *mcp.CallToolRequest, in SearchInput) (*mcp.CallToolResult, SearchOutput, error) {
 	reqlog.Note(ctx, "op", "search")
@@ -97,6 +106,10 @@ func (n *Node) doSearch(ctx context.Context, req *mcp.CallToolRequest, in Search
 		return SearchOutput{}, err
 	}
 	limit, err := searchLimit(in.Limit)
+	if err != nil {
+		return SearchOutput{}, err
+	}
+	budget, err := searchBudget(in.MaxTokens)
 	if err != nil {
 		return SearchOutput{}, err
 	}
@@ -121,6 +134,9 @@ func (n *Node) doSearch(ctx context.Context, req *mcp.CallToolRequest, in Search
 			if len(hits) == 0 {
 				continue
 			}
+			if err := a.rep.AttachText(ctx, c, hits, &budget); err != nil {
+				return err
+			}
 			res := SearchResult{Address: ident.Address(a.hub, c), Hits: make([]SearchHit, len(hits))}
 			for i, h := range hits {
 				headings := h.Headings
@@ -128,7 +144,8 @@ func (n *Node) doSearch(ctx context.Context, req *mcp.CallToolRequest, in Search
 					headings = []string{}
 				}
 				res.Hits[i] = SearchHit{Rank: i + 1, Name: h.Name, Title: h.Title, Description: h.Description,
-					Section: HitSection{Heading: h.Heading, Headings: headings, Anchor: h.Anchor}, Excerpt: h.Excerpt}
+					Section: HitSection{Heading: h.Heading, Headings: headings, Anchor: h.Anchor}, Excerpt: h.Excerpt,
+					Text: h.Text, Truncated: h.Truncated}
 			}
 			out.Results = append(out.Results, res)
 		}
@@ -187,6 +204,22 @@ func searchQueries(query string, queries []string) ([]string, error) {
 		return nil, &toolError{msg: "query fehlt: erwartet in query oder queries einfache Wörter, am besten auf Englisch"}
 	}
 	return out, nil
+}
+
+// searchBudget prüft max_tokens und liefert das Budget für den Text der
+// besten Treffer: Standard replica.DefaultMaxTokens, mehr als
+// replica.MaxMaxTokens wird gekürzt. Es gilt für die ganze Antwort, über die
+// Collections in ihrer Reihenfolge.
+func searchBudget(maxTokens int) (replica.TextBudget, error) {
+	switch {
+	case maxTokens < 0:
+		return replica.TextBudget{}, &toolError{msg: fmt.Sprintf("max_tokens %d: erwartet eine Zahl ab 1", maxTokens)}
+	case maxTokens == 0:
+		maxTokens = replica.DefaultMaxTokens
+	case maxTokens > replica.MaxMaxTokens:
+		maxTokens = replica.MaxMaxTokens
+	}
+	return replica.TextBudget{Hits: replica.DefaultTextHits, Bytes: maxTokens * replica.BytesPerToken}, nil
 }
 
 // searchLimit prüft limit: Standard SearchDefaultLimit, mehr als

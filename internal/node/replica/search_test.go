@@ -179,3 +179,32 @@ func TestSearchLeadAndIdents(t *testing.T) {
 		t.Errorf("Bezeichner über idents: %+v %v", hits, err)
 	}
 }
+
+// Text der besten Treffer: wie read mit section, ohne Anker der Text vor
+// der ersten Überschrift; das Budget zählt Treffer und Bytes, ein zu langer
+// Text endet an einer Zeilengrenze.
+func TestAttachText(t *testing.T) {
+	r := readReplica(t, 10,
+		row("d1", "w", "docs/a.md", 1, 1, "Intro line.\n# Alpha\nline one\nline two\nline three\n"),
+		row("d2", "w", "docs/b.md", 2, 1, "# Beta\nshort\n"),
+	)
+	ctx := context.Background()
+	hits := []Hit{{Name: "docs/a.md", Anchor: "alpha"}, {Name: "docs/a.md"}, {Name: "docs/b.md", Anchor: "beta"},
+		{Name: "docs/gone.md", Anchor: "x"}}
+	b := TextBudget{Hits: 3, Bytes: 1000}
+	if err := r.AttachText(ctx, "w", hits, &b); err != nil {
+		t.Fatal(err)
+	}
+	if hits[0].Text != "# Alpha\nline one\nline two\nline three\n" || hits[1].Text != "Intro line.\n" ||
+		hits[2].Text != "# Beta\nshort\n" || hits[3].Text != "" || hits[0].Truncated || b.Hits != 0 {
+		t.Errorf("Text: %+v, Budget %+v", hits, b)
+	}
+	hits = []Hit{{Name: "docs/a.md", Anchor: "alpha"}, {Name: "docs/b.md", Anchor: "beta"}}
+	b = TextBudget{Hits: 3, Bytes: 20}
+	if err := r.AttachText(ctx, "w", hits, &b); err != nil {
+		t.Fatal(err)
+	}
+	if hits[0].Text != "# Alpha\nline one\n" || !hits[0].Truncated || hits[1].Text != "" || b.Bytes != 0 {
+		t.Errorf("gekürzt: %+v, Budget %+v", hits, b)
+	}
+}

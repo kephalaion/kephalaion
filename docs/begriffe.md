@@ -717,20 +717,31 @@ Ausführlich: [`konzept.md`](konzept.md).
   `section`: eine Markdown-Überschrift samt Text bis zur nächsten Überschrift, außerhalb von
   Codeblöcken; Text vor der ersten Überschrift ist ein eigener Abschnitt. Er trägt die
   Überschrift, den Pfad der Überschriften darüber (`headings`) und einen **anchor**. Die
-  Zerlegung hat eine Fassung; ändert sie sich, baut der Node seinen Suchindex neu.
+  Zerlegung hat eine Fassung (`sections.Version`, seit Task 046 die 2); ändert sie sich, baut der
+  Node seinen Suchindex neu.
 - **anchor** (Anker) — Kennung eines **section** in seinem Dokument, eindeutig je Dokument,
   gebildet aus der Überschrift wie bei GitHub (klein, Leerzeichen zu `-`, Satzzeichen weg, bei
   Doppel `-1`, `-2`). Ein **hit** nennt ihn, `read` nimmt ihn als `section`; einen, den es nicht
   gibt, beantwortet `read` mit `section_not_found`.
 - **hit** (Treffer) — ein Ergebnis von **search**: ein **section** mit `rank` (ab 1 je
   Collection, kein Punktwert), `name`, `title` und `description` des Dokuments, `section`
-  (`heading`, `headings`, `anchor`) und `excerpt`. Von einem Dokument höchstens drei je Antwort.
+  (`heading`, `headings`, `anchor`) und `excerpt`; die besten drei einer Antwort dazu `text`, den
+  Abschnitt selbst, gekürzt mit `truncated`, wenn `max_tokens` nicht reicht. Von einem Dokument
+  ein Treffer je Antwort (bis Task 046 drei).
 - **search** — Werkzeug des Nodes (Task 033): Volltextsuche über **docs/** der lesbaren
-  Collections, aus der Replica mit FTS5 (`porter unicode61`). Eingabe `query` (einfache Wörter auf
-  Englisch, Fragen gehen; der Node verbindet die Wörter mit `OR`), wahlweise `collection`, `path`
-  und `limit` (Standard 10, höchstens 50); Antwort je Collection eine Liste `hits`, ohne Treffer
-  ein Hinweis auf `docs/index.md`. Keine Treffer sind **index.md**, `docs/README.md` und
-  **notice**.
+  Collections, aus der Replica mit FTS5 (`porter unicode61`). Eingabe `query` oder mehrere
+  Formulierungen in `queries` (höchstens 5, die erste zählt am meisten; einfache Wörter, eine
+  kurze englische zuerst, Bezeichner wörtlich), wahlweise `collection`, `path`, `limit` (Standard
+  10, höchstens 50) und `max_tokens` für den Text der besten Treffer (Standard 2000, höchstens
+  8000). Seit Task 046 fallen Füllwörter weg, Teilanfragen und Formulierungen gehen per
+  **fusion** zusammen; bis dahin verband der Node die Wörter mit `OR`. Antwort je Collection eine
+  Liste `hits`, ohne Treffer ein Hinweis auf `docs/index.md`. Keine Treffer sind **index.md**,
+  `docs/README.md` und **notice**.
+- **fusion** (Fusion, RRF) — Zusammenführen mehrerer Trefferlisten zu einer nach gewichteter
+  Reciprocal Rank Fusion (Task 046, `internal/fusion`): Ein Eintrag bekommt je Liste Gewicht /
+  (k + Rang) und wird nach der Summe geordnet. **search** führt so die Teilanfragen (alle Begriffe,
+  irgendeiner, nur Bezeichner) und die Formulierungen aus `queries` zusammen; eine Liste der
+  semantischen Suche käme ohne Umbau dazu.
 - **goldset** (Goldset) — Testsatz für **search**: je Fall eine Frage, wahlweise die englische
   Anfrage eines Agenten, Sprache und die richtigen **section**s mit Grad. Liegt in einer
   Collection, nie im Repo; gemessen wird mit dem **searcheval**.

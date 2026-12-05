@@ -1,6 +1,8 @@
 # Fortschritt
 
-Stand: 2026-11-26 (Task 045 VS Code: der Baum zeigt ohne Einstellung nur die Collection des
+Stand: 2026-12-05 (Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
+Gewichte je Spalte, `queries`, Text der besten Abschnitte — Etappen 1–5 ausgeführt, die
+Endmessung und die Probe am echten Node stehen aus; 2026-11-26: Task 045 VS Code: der Baum zeigt ohne Einstellung nur die Collection des
 Projekts aus `.k-playbook/K-PLAYBOOK.yaml` — gebaut und dokumentiert, die Handgriffe 15 und 16
 im echten VS Code sind Nacharbeit des Nutzers; Task 044 VS Code: Einbinden von Collections als Workspace-Ordner entfernt,
 `keph://`-Ordner neben dem Projekt nimmt die Erweiterung ohne Einstellung heraus — gebaut und
@@ -468,6 +470,20 @@ ist Nacharbeit des Nutzers)
     v0.4.0 am 2026-11-10, der k-playbook-Sitzung gemeldet.
 
 ## In Arbeit
+
+- **Task 046 (`046-lokale-suche-verbessern`) — lokale Suche verbessern** (2026-12-05, Etappen
+  1–5 ausgeführt; `docs/indizierung.md`, „Entschieden am 2026-12-05“, „Suche messen“):
+  - Messprogramm `tools/searcheval` (Build-Tag `searcheval`) und `make searcheval`: Kopie der
+    Replica, Goldset aus der Collection, Hit@5 und MRR je Gruppe und Variante, Dev-/Test-Split,
+    Koordinatensuche auf Dev; Messbericht unter `keph:/results/2026-12-05-lokale-suche/`;
+  - Anfrage (`replica/query.go`): Füllwörter, Bezeichner und Phrasen, Teilanfragen alle /
+    irgendeiner / Bezeichner, gewichtete RRF (`internal/fusion`);
+  - Index: Spalten `heading` und `idents`, `sections.Version` 2, Neubau mit `optimize`; Gewichte
+    je Spalte neu, Felder des Dokuments mit eigenem Faktor, ein Abschnitt je Dokument;
+  - `search` mit `queries` (höchstens 5) und `max_tokens`; die besten drei Treffer tragen
+    `text`/`truncated` (`replica/text.go`); Beschreibung und `instructions.md` neu;
+  - offen: Etappe 6 — Endmessung auf Test und allen Fällen, `make dev-install`, Probe am
+    echten Node; Todo 33 (Segmente von FTS5 im laufenden Abgleich zusammenlegen).
 
 - **Task 045 (`045-vscode-baum-eigene-collection`) — VS Code: Baum zeigt ohne Einstellung nur
   die Collection des Projekts** (2026-11-26, Etappen 1–3 ausgeführt; `docs/vscode.md`,
@@ -1120,8 +1136,8 @@ ist Nacharbeit des Nutzers)
   Erweiterung die globale config findet und die Statusleiste stimmt. `status` und die
   Installation der 0.3.2 auf der VM sind schon belegt.
 - **Ranking mit FTS5:** Korrektur aus k-playbook Task 056 (Zeiger vor Zielen) neu nachweisen —
-  die Suche steht seit Task 033; dabei die Gewichte in `bm25()` (8/3/1, `replica/search.go`)
-  an echter Doku messen und nachstellen.
+  die Suche steht seit Task 033. Die Gewichte in `bm25()` sind in Task 046 an echter Doku
+  gemessen und nachgestellt (`replica.DefaultSearchParams`).
 
 ## Zu besprechen
 

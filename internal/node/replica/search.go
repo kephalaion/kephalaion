@@ -125,6 +125,11 @@ type Hit struct {
 	Title       string
 	Description string
 	Excerpt     string
+	// Text ist der Abschnitt, wie read mit section ihn liefert, nur bei den
+	// ersten Treffern (AttachText); Truncated sagt, dass er an einer
+	// Zeilengrenze gekürzt ist.
+	Text      string
+	Truncated bool
 	// id und match: die Zeile im Index und die Anfrage, die sie fand — für
 	// den Auszug.
 	id    int64

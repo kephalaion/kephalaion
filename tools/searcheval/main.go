@@ -122,6 +122,9 @@ type config struct {
 	collection, prefix string
 	limit              int
 	split              string
+	// textHits und maxTokens wie bei search: wie viele Treffer Text tragen
+	// und wie groß er höchstens ist.
+	textHits, maxTokens int
 }
 
 func main() {
@@ -138,6 +141,8 @@ func main() {
 	sweepPath := flag.String("sweep", "", "Koordinatensuche: JSON-Liste [{\"param\": name, \"values\": [...]}], nur mit -split dev")
 	rounds := flag.Int("sweep-rounds", 2, "Runden der Koordinatensuche")
 	limit := flag.Int("limit", 10, "Treffer je Anfrage")
+	textHits := flag.Int("text-hits", replica.DefaultTextHits, "Treffer mit Text, wie bei search")
+	maxTokens := flag.Int("max-tokens", replica.DefaultMaxTokens, "Budget für den Text in Tokens, wie max_tokens bei search")
 	cpuProfile := flag.String("cpuprofile", "", "CPU-Profil in diese Datei schreiben")
 	flag.Parse()
 	if *cpuProfile != "" {
@@ -148,7 +153,8 @@ func main() {
 		}
 	}
 	if err := run(*goldPath, *goldCollection, *goldName, *dbPath, *paramsPath, *baselinePath, *out, *sweepPath, *rounds,
-		config{collection: *collection, prefix: *path, limit: *limit, split: *split}); err != nil {
+		config{collection: *collection, prefix: *path, limit: *limit, split: *split, textHits: *textHits,
+			maxTokens: *maxTokens}); err != nil {
 		fmt.Fprintln(os.Stderr, "searcheval:", err)
 		pprof.StopCPUProfile()
 		os.Exit(1)
@@ -221,7 +227,9 @@ func run(goldPath, goldCollection, goldName, dbPath, paramsPath, baselinePath, o
 	}
 	pb, _ := json.Marshal(p)
 	fmt.Printf("Parameter: %s\n", pb)
-	fmt.Printf("Split: %s, Collection %s, Pfad %s, Top %d\n\n", cfg.split, cfg.collection, cfg.prefix, cfg.limit)
+	fmt.Printf("Split: %s, Collection %s, Pfad %s, Top %d, Text bei %d Treffern, höchstens %d Tokens\n\n", cfg.split,
+		cfg.collection, cfg.prefix, cfg.limit, cfg.textHits, cfg.maxTokens)
+	textSummary(os.Stdout, res)
 	report(os.Stdout, res, base)
 	if out != "" {
 		b, _ := json.MarshalIndent(res, "", " ")
@@ -287,9 +295,15 @@ type evaluator struct {
 	split map[string]string
 }
 
-// search geht denselben Weg wie das Werkzeug search.
+// search geht denselben Weg wie das Werkzeug search, samt Text der besten
+// Treffer.
 func (e evaluator) search(ctx context.Context, queries []string, p replica.SearchParams) ([]replica.Hit, error) {
-	return e.r.Search(ctx, e.cfg.collection, e.cfg.prefix, queries, e.cfg.limit, p)
+	hits, err := e.r.Search(ctx, e.cfg.collection, e.cfg.prefix, queries, e.cfg.limit, p)
+	if err != nil {
+		return nil, err
+	}
+	b := replica.TextBudget{Hits: e.cfg.textHits, Bytes: e.cfg.maxTokens * replica.BytesPerToken}
+	return hits, e.r.AttachText(ctx, e.cfg.collection, hits, &b)
 }
 
 // evaluate misst alle Fälle des gewählten Splits in allen Varianten.
@@ -317,8 +331,12 @@ func (e evaluator) evaluate(ctx context.Context, p replica.SearchParams) ([]resu
 			for i, h := range hits {
 				k := h.Name + "#" + h.Anchor
 				rs.Top = append(rs.Top, k)
+				rs.TextBytes += len(h.Text)
 				if !g[k] {
 					continue
+				}
+				if h.Text != "" && !h.Truncated {
+					rs.TextOK = true
 				}
 				if rs.FirstRank == 0 {
 					rs.FirstRank = i + 1
@@ -527,6 +545,24 @@ func report(w io.Writer, res, base []result) {
 		}
 	}
 	fmt.Fprintln(w)
+}
+
+// textSummary nennt die Kennzahl zum Text: Anteil der Fälle mit einem
+// Gold-Abschnitt unter den Treffern mit Text, ungekürzt, und die mittlere
+// Größe des Textes je Antwort.
+func textSummary(w io.Writer, res []result) {
+	ok, bytes := 0, 0
+	for _, x := range res {
+		if x.TextOK {
+			ok++
+		}
+		bytes += x.TextBytes
+	}
+	if len(res) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "Text: Gold ungekürzt mit Text in %d von %d Antworten (%s), im Mittel %d Bytes Text je Antwort\n\n", ok,
+		len(res), f2(float64(ok)/float64(len(res))), bytes/len(res))
 }
 
 func rank(r int) string {

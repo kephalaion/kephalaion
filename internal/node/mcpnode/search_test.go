@@ -256,3 +256,42 @@ func TestSearchQueries(t *testing.T) {
 		}
 	}
 }
+
+// Die besten drei Treffer tragen text wie read mit section, zusammen
+// höchstens max_tokens; ein gekürzter trägt truncated.
+func TestSearchText(t *testing.T) {
+	e := newDocEnv(t)
+	keph := e.hubs["keph"]
+	for _, n := range []string{"a", "b", "c", "d"} {
+		keph.put("wissen", "docs/"+n+".md", "# Quokka "+n+"\nquokka line one\nquokka line two\n")
+	}
+	e.sync(t)
+	var out SearchOutput
+	if _, errText := e.call(t, e.otto(), "search", SearchInput{Query: "quokka"}, &out); errText != "" {
+		t.Fatal(errText)
+	}
+	hits := out.Results[0].Hits
+	if len(hits) != 4 {
+		t.Fatalf("Treffer: %+v", hits)
+	}
+	for i, h := range hits {
+		want := ""
+		if i < 3 {
+			want = "# " + h.Section.Heading + "\nquokka line one\nquokka line two\n"
+		}
+		if h.Text != want || h.Truncated {
+			t.Errorf("Treffer %d: %q %v", i, h.Text, h.Truncated)
+		}
+	}
+	out = SearchOutput{}
+	if _, errText := e.call(t, e.otto(), "search", SearchInput{Query: "quokka", MaxTokens: 7}, &out); errText != "" {
+		t.Fatal(errText)
+	}
+	if h := out.Results[0].Hits[0]; !h.Truncated || h.Text != "# "+h.Section.Heading+"\nquokka line one\n" ||
+		out.Results[0].Hits[1].Text != "" {
+		t.Errorf("gekürzt: %+v", out.Results[0].Hits)
+	}
+	if _, errText := e.call(t, e.otto(), "search", SearchInput{Query: "quokka", MaxTokens: -1}, nil); !strings.Contains(errText, "max_tokens") {
+		t.Errorf("max_tokens -1: %q", errText)
+	}
+}

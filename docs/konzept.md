@@ -2568,6 +2568,12 @@ Die Werkzeuge bekommen ein Feld für die Collections (eine Adresse `<hub>:<colle
 alle erlaubten) und liefern getrennte Trefferlisten. Der Rang zählt je Liste ab 1, wie heute. Ein Punktwert
 bleibt aus dem Vertrag heraus.
 
+**Text der besten Treffer über mehrere Collections (2026-12-05, Task 046):** `search` gibt den
+besten drei Treffern den Text ihres Abschnitts mit, zusammen höchstens `max_tokens`. Ohne
+gemeinsamen Rang gibt es keine besten drei über alle Collections; das Budget gilt für die ganze
+Antwort und geht an die Listen in ihrer Reihenfolge (Hubs, darin die Collections wie bei
+`whoami`). Wer den Text aus einer bestimmten Collection will, nennt sie in `collection`.
+
 ## Werkzeuge
 
 **Sammelstelle, damit keines vergessen wird** — noch kein Vertrag. Gemeint sind die
@@ -2630,7 +2636,7 @@ darauf ab.
 
 | Werkzeug | Zweck | Anmerkungen |
 |---|---|---|
-| `search` | Volltextsuche über `docs/` | Collections wählbar; getrennte Trefferlisten je Collection, Rang ab 1, kein Punktwert; Treffer je Abschnitt. Gebaut in Task 033, siehe unten |
+| `search` | Volltextsuche über `docs/` | Collections wählbar; getrennte Trefferlisten je Collection, Rang ab 1, kein Punktwert; Treffer je Abschnitt. Gebaut in Task 033, verbessert in Task 046, siehe unten |
 | `read` | ein Dokument lesen | per Name oder `id`; wahlweise ein Abschnitt (`section`, Task 033); mit `content: false` nur die Angaben dazu, siehe unten. Gebaut in Task 009 |
 | `list` | Inhalt eines Verzeichnisses | siehe unten. Gebaut in Task 009 |
 | `changes` | was sich seit einer Revision oder einem Zeitpunkt geändert hat | siehe unten; neu am 2026-09-26. Gebaut in Task 009 |
@@ -2812,6 +2818,16 @@ X?“ ([`indizierung.md`](indizierung.md), „Suche über MCP“):
   ist eine Auskunft über Node und Accounts ohne Token; für Inhalte gibt es am Node keine CLI —
   `list`, `read` und `changes` gehen nur über MCP —, und eine Suche ohne Account hätte keine
   Rechte, nach denen sie Collections wählt.
+
+**`search` verbessert — entschieden am 2026-12-05 (Task 046),** gemessen an einem Goldset mit
+`make searcheval` ([`indizierung.md`](indizierung.md), „Entschieden am 2026-12-05“, „Suche
+messen“). Löst oben ab: Statt die Wörter mit `OR` zu verbinden, fallen Füllwörter weg, Bezeichner
+und Text in Anführungszeichen gelten als Phrase, und drei Teilanfragen (alle Begriffe, irgendeiner,
+nur Bezeichner) gehen per gewichteter RRF zusammen (`internal/fusion`). Neue Eingaben `queries`
+(höchstens 5 Formulierungen, die erste zählt am meisten) und `max_tokens` (Standard 2000,
+höchstens 8000); die besten drei Treffer tragen `text` und gegebenenfalls `truncated`. Von einem
+Dokument erscheint ein Abschnitt statt drei. Die Gewichte in `bm25()` sind neu gesetzt, der Index
+hat die Spalten `heading` und `idents` dazu (`sections.Version` 2).
 
 **`whoami` — festgelegt am 2026-09-26.** Ein Werkzeug für „wer bin ich“ und „wie steht der
 Node“; ein eigenes `status` brächte kaum mehr. Die Antwort:
@@ -3042,7 +3058,10 @@ sie auf den allgemeinen aufsetzen oder in k-playbook bleiben:
    semantisch nur bei schlechter Antwort nachfragen. Die Einbettungen liegen als BLOB in der
    Replica und werden in Go ohne eigenen Index verglichen; bei einigen zehntausend
    Abschnitten dürfte das reichen (Annahme, zu messen). Ein Vektorindex oder -dienst kommt
-   erst, wenn die Messung dagegen spricht.
+   erst, wenn die Messung dagegen spricht. Vorbereitet in Task 046 (2026-12-05): Die lexikalische
+   Suche führt ihre Listen schon per gewichteter Reciprocal Rank Fusion zusammen
+   (`internal/fusion`); eine semantische Liste kommt dort dazu. Gemessen wird mit `make
+   searcheval` an einem Goldset ([`indizierung.md`](indizierung.md), „Suche messen“).
 
 ## Offene Punkte
 

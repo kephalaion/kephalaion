@@ -9,7 +9,8 @@ description: Entwurf vom 2026-10-16, entschieden bis 2026-11-10 und gebaut in Ta
 k-playbook gemeldet** (2026-10-16,
 `keph:/user/kamran/tasks/033-docs-index-und-suche.md`), nachgezogen am 2026-11-09 nach der
 Übergabe aus k-playbook (siehe „Entschieden am 2026-11-09“) und am 2026-11-10 bei der Prüfung des
-Tasks (siehe „Entschieden am 2026-11-10“). Was das Konzept betrifft, steht mit seinem Datum in
+Tasks (siehe „Entschieden am 2026-11-10“); die Suche gemessen und verbessert am 2026-12-05 in
+Task 046 (siehe „Entschieden am 2026-12-05“). Was das Konzept betrifft, steht mit seinem Datum in
 [`konzept.md`](konzept.md) („Indizierung“), der Vorgang `rebuild_docs` und der Code
 `generated_file` in [`vertrag.md`](vertrag.md). Begriffe nach [`begriffe.md`](begriffe.md).
 
@@ -147,13 +148,48 @@ Bei der Prüfung von Task 033 (`/k-task-refine`) mit dem Nutzer; im Task Entsche
 - **Namen (20):** Vorgang und MCP-Werkzeug `rebuild_docs`; CLI nur am Hub, für den Admin:
   `kephalaion hub collection rebuild-docs <collection>` (neben `hub collection fetch`). Accounts
   stoßen ihn über MCP an, wie `fetch_release`.
-- **Felder von `search` (21):** Eingabe `query`, `collection`, `path`, `limit` (Standard 10,
-  höchstens 50); Antwort je Collection eine Liste `hits` mit `rank`, `name`, `title`,
-  `description`, `section` (`heading`, `headings` als Pfad, `anchor`), `excerpt`; ohne Treffer ein
-  Hinweis auf `docs/index.md`. Von einem Dokument erscheinen in einer Antwort höchstens drei
-  Abschnitte; die Felder des Dokuments (Titel, `description`, `questions`, `hints`) stehen an
-  jedem Abschnitt.
-- **Anfrage aus einer Frage (22):** Der Node verbindet die Wörter mit `OR`, `bm25()` ordnet.
+- **Felder von `search` (21)** — *abgelöst am 2026-12-05 (Task 046): dazu `queries`,
+  `max_tokens`, `text`, `truncated`; ein Abschnitt je Dokument statt drei.* Eingabe `query`,
+  `collection`, `path`, `limit` (Standard 10, höchstens 50); Antwort je Collection eine Liste
+  `hits` mit `rank`, `name`, `title`, `description`, `section` (`heading`, `headings` als Pfad,
+  `anchor`), `excerpt`; ohne Treffer ein Hinweis auf `docs/index.md`. Von einem Dokument
+  erscheinen in einer Antwort höchstens drei Abschnitte; die Felder des Dokuments (Titel,
+  `description`, `questions`, `hints`) stehen an jedem Abschnitt.
+- **Anfrage aus einer Frage (22)** — *abgelöst am 2026-12-05 (Task 046): Teilanfragen mit
+  Fusion.* Der Node verbindet die Wörter mit `OR`, `bm25()` ordnet.
+
+## Entschieden am 2026-12-05
+
+In Task 046 (`keph:/user/kamran/tasks/046-lokale-suche-verbessern.md`), jede Änderung gemessen
+mit `make searcheval` (siehe „Suche messen“), die Werte auf dem Dev-Split gewählt. Löst die
+Entscheidungen 21 und 22 vom 2026-11-10 ab.
+
+- **Anfrage:** Aus jeder Formulierung werden Begriffe — Wörter, Bezeichner (`APP_KEY`,
+  `fooBar`, `index.md`, `v2`) und Text in Anführungszeichen als Phrase. Füllwörter (eine kurze
+  feste Liste, deutsch und englisch) fallen weg, außer die Formulierung besteht nur aus ihnen;
+  höchstens 32 Wörter. Daraus drei Teilanfragen an FTS5: alle Begriffe zugleich (`AND`),
+  irgendeiner (`OR`, dazu die Teilwörter der Bezeichner) und nur die Bezeichner. Ein Bezeichner
+  sucht auch seine Formen: zusammengeschrieben und in Teilwörtern nach camelCase.
+- **Gewichtung:** in `bm25()` je Spalte; der Abschnitt zählt mit seiner eigenen Überschrift,
+  den Überschriften darüber und seinem Text, die Felder des Dokuments (Titel, `questions`,
+  `description`, `hints`) mit einem eigenen Faktor, damit sie nicht jeden Abschnitt eines
+  Dokuments gleich heben. Die Werte stehen in `replica.DefaultSearchParams` und im Messbericht
+  (`keph:/results/2026-12-05-lokale-suche/`).
+- **Fusion:** Die Listen der Teilanfragen und der Formulierungen führt gewichtete Reciprocal
+  Rank Fusion zusammen (Paket `internal/fusion`, neutral). Eine Liste aus der semantischen Suche
+  kommt später ohne Umbau dazu.
+- **Mehrere Formulierungen:** `search` nimmt `queries` (höchstens 5) neben `query`; `query`
+  steht dann vorn. Die erste Formulierung zählt am meisten. Die Beschreibung bittet um eine
+  kurze englische zuerst, Bezeichner und Fehlertexte wörtlich als eigene.
+- **Ein Abschnitt je Dokument:** Die Liste zeigt mehr verschiedene Dokumente; die
+  Nachbarabschnitte liest die KI mit `read`.
+- **Text der besten Treffer:** Die besten drei Treffer über alle Collections tragen `text`, den
+  Abschnitt wie `read` mit `section` ihn liefert, zusammen höchstens `max_tokens` (Standard
+  2000, höchstens 8000, gezählt grob als Bytes/4). Was nicht passt, endet an einer Zeilengrenze
+  mit `truncated`. Die übrigen Treffer tragen nur `excerpt`.
+- **Index:** Spalten `heading` (die eigene Überschrift) und `idents` (die Formen der Bezeichner
+  aus Überschrift und Text) neu; `headings` hält nur noch die Überschriften darüber.
+  `sections.Version` 2; der Neubau des Index schließt mit FTS5 `optimize`.
 
 ## Struktur unter `docs/`
 
@@ -252,18 +288,26 @@ auf Überschriften, gezielt Zeilen lesen — über MCP: `index.md`, `search`, `r
   unverändert an `read` weiterzugeben;
 - **`title` und `description` des Dokuments**, damit die KI ohne Lesen entscheidet, ob es passt;
 - **ein kurzer Auszug**, zwei bis drei Zeilen um den Treffer;
+- **bei den besten drei Treffern der Text des Abschnitts** (`text`), zusammen höchstens
+  `max_tokens`, gekürzt an einer Zeilengrenze mit `truncated` (2026-12-05) — so braucht die KI
+  für die Antwort meist kein `read`;
 - **Rang ab 1, kein Punktwert** (wie im Konzept, „Suche über mehrere Collections“);
-- **wenige Treffer** als Standard, etwa 10, mit `limit` mehr.
+- **wenige Treffer** als Standard, etwa 10, mit `limit` mehr; ein Abschnitt je Dokument.
 
 ### Wie die Anfrage aussieht
 
-- **Einfache englische Wörter**, keine FTS5-Syntax; Fragen gehen. Der Node maskiert die Wörter
-  und verbindet sie mit `OR`; `bm25()` ordnet (2026-11-10). Ein Wort, das nicht vorkommt (etwa
-  „how“, „the“), lässt die Anfrage nicht scheitern.
+- **Einfache englische Wörter**, keine FTS5-Syntax; Fragen gehen. Seit 2026-12-05 (Task 046)
+  fallen Füllwörter weg, Bezeichner und Text in Anführungszeichen gelten als Phrase, und drei
+  Teilanfragen (alle Begriffe, irgendeiner, nur Bezeichner) werden per gewichteter RRF
+  zusammengeführt; bis dahin verband der Node die Wörter mit `OR` (2026-11-10). Ein Wort, das
+  nicht vorkommt, lässt die Anfrage nicht scheitern.
+- **Mehrere Formulierungen** in `queries` (höchstens 5), die erste zählt am meisten: eine kurze
+  englische zuerst, Bezeichner wörtlich als eigene. Ihre Listen gehen in dieselbe Fusion.
 - **Filter wahlweise:** `path` unter `docs/` und die Collection(s) wie bei den anderen
   Werkzeugen. Kein Filter `type`/`tags` (entfallen am 2026-11-09).
-- **Die Beschreibung des Werkzeugs** sagt selbst, wie man anfragt: einfache Wörter auf Englisch,
-  Fragen gehen, Treffer je Abschnitt, `name` und Anker an `read`.
+- **Die Beschreibung des Werkzeugs** sagt selbst, wie man anfragt: mehrere Formulierungen, eine
+  kurze englische zuerst, Bezeichner wörtlich, Treffer je Abschnitt, die besten mit Text, `read`
+  mit `name` und Anker nur für Gekürztes oder mehr.
 - **Keine Treffer** sind `index.md`, `docs/README.md` und die Mahnung — sie verdrängten im
   Ranking die Dokumente, auf die sie zeigen.
 - **Ohne Treffer** ein klares „nichts gefunden“ mit dem Hinweis auf `docs/index.md`, statt dünner
@@ -271,8 +315,9 @@ auf Überschriften, gezielt Zeilen lesen — über MCP: `index.md`, `search`, `r
 
 Vorbild: `k_playbook_knowledge_search` liefert heute je Treffer `path`, `heading`, `excerpt`,
 `rank`, `anchor` (k-playbook, `docs/mcp.md`). Die Felder von `search` sind entschieden
-(„Entschieden am 2026-11-10“, 21): `rank`, `name`, `title`, `description`, `section` mit
-`heading`, `headings` und `anchor`, `excerpt`; höchstens drei Abschnitte je Dokument.
+(„Entschieden am 2026-11-10“, 21, abgelöst durch „Entschieden am 2026-12-05“): `rank`, `name`,
+`title`, `description`, `section` mit `heading`, `headings` und `anchor`, `excerpt`, bei den
+besten Treffern `text` und `truncated`; ein Abschnitt je Dokument.
 
 ### Der Index: FTS5 im Node (entschieden am 2026-10-16)
 
@@ -284,7 +329,8 @@ Abgleich die Zeilen schreibt — er passt immer zur Revision, ohne zweiten Speic
   nächsten. Indiziert wird der ganze Text, nicht nur die Überschriften.
 - **Felder je Abschnitt**, gewichtet in `bm25()`: Titel des Dokuments, Überschriften darüber und
   `questions` hoch, `description` und `hints` mittel, der Text normal. Der Auszug kommt aus
-  `snippet()`. Die Gewichte im Einzelnen nach Messung.
+  `snippet()`. Die Gewichte im Einzelnen nach Messung — gemessen und neu gesetzt am 2026-12-05
+  (siehe dort): die eigene Überschrift hoch, die Felder des Dokuments mit eigenem Faktor.
 - **Fassung der Zerlegung** in der Replica; ändert sie sich, baut der Node neu.
 - **Sprache:** Englisch, `porter unicode61` (entschieden am 2026-11-09). Die Inhalte sind
   englisch; eine zweite Sprache in der Suche ist nicht vorgesehen.
@@ -299,6 +345,11 @@ Abgleich die Zeilen schreibt — er passt immer zur Revision, ohne zweiten Speic
   nur **Markdown-Dokumente** (`.md`) unter `docs/` — die Zerlegung gilt Markdown; ein Bild oder
   eine YAML-Datei brächte nur Rauschen. Die Fassung der Zerlegung steht in `db_info`
   (`sections_version`); weicht sie ab, baut der nächste Schreibvorgang der Replica den Index neu.
+- **Seit Task 046 (2026-12-05):** `sections_fts` hat dazu die Spalten `heading` (eigene
+  Überschrift) und `idents` (Formen der Bezeichner); `headings` hält nur die Überschriften
+  darüber. `sections.Version` 2. Der Neubau verwirft die Tabellen des Index, legt sie neu an und
+  schließt mit FTS5 `optimize` — ohne das zerfällt der Index in viele Segmente, und die Suche
+  wird um ein Vielfaches langsamer. Das Zusammenlegen im laufenden Abgleich ist offen.
 
 Verworfen oder zurückgestellt:
 
@@ -545,5 +596,5 @@ Entscheidungen 1–22). Was bleibt, ist bewusst zurückgestellt:
   Verzeichnis wäre eine gröbere Fassung davon und änderte sich bei jedem Schreibvorgang mit.
 - **Bleve, semantische Suche.** (Deutsch in der Suche entfällt: Die Inhalte sind englisch.)
 - **Größe einer `index.md`** (Todo #22): Kephalaion prüft sie vorerst nicht.
-- **Gewichte der Suchfelder** im Einzelnen: vorerst nach Entscheidung 12, nachzustellen nach
-  Messung.
+- **Gewichte der Suchfelder** im Einzelnen: ~~vorerst nach Entscheidung 12, nachzustellen nach
+  Messung~~ — gemessen und gesetzt am 2026-12-05 (Task 046, „Entschieden am 2026-12-05“).
