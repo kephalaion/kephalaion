@@ -79,7 +79,7 @@ func (r result) key() string { return r.ID + "/" + r.Variant }
 const (
 	variantQuestion = "question" // der Wortlaut
 	variantAgentEN  = "agent_en" // nur die englische Agentenanfrage, deutsche Fälle mit agent_query
-	variantMulti    = "multi"    // Wortlaut und Agentenanfrage zusammen als queries
+	variantMulti    = "multi"    // Agentenanfrage und Wortlaut zusammen als queries, die englische zuerst
 )
 
 // devShare ist der Anteil des Dev-Splits je Sprache.
@@ -338,6 +338,12 @@ func (e evaluator) evaluate(ctx context.Context, p replica.SearchParams) ([]resu
 			if err := one(variantAgentEN, *c.AgentQuery); err != nil {
 				return nil, err
 			}
+			// Die englische Formulierung zuerst: Die erste zählt am meisten
+			// (first_query), und die Beschreibung von search verlangt die
+			// wichtigste zuerst.
+			if err := one(variantMulti, *c.AgentQuery, c.Question); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return res, nil
@@ -352,7 +358,7 @@ var pairs = []pair{
 	{"question/en", "englisch"},
 	{"question/ident", "Bezeichner"},
 	{"agent_en/de", "deutsch mit englischer Agentenanfrage"},
-	{"multi/de", "deutsch, Wortlaut und Agentenanfrage (multi)"},
+	{"multi/de", "deutsch, Agentenanfrage und Wortlaut (multi)"},
 }
 
 // constrained sind die Paare der Nebenbedingung (ohne alle: die Summe).

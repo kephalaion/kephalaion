@@ -53,6 +53,9 @@ type SearchParams struct {
 	RRFK float64 `json:"rrf_k"`
 	// Depth ist, wie viele Abschnitte je Teilanfrage in die Fusion gehen.
 	Depth int `json:"depth"`
+	// FirstQuery ist der Faktor der ersten Formulierung, wenn es mehrere
+	// gibt; die übrigen zählen mit 1.
+	FirstQuery float64 `json:"first_query"`
 }
 
 // ColumnWeights sind die Gewichte der Spalten von sections_fts.
@@ -88,6 +91,7 @@ func DefaultSearchParams() SearchParams {
 		IdentForms:         true,
 		RRFK:               1,
 		Depth:              50,
+		FirstQuery:         3,
 	}
 }
 
@@ -132,7 +136,9 @@ func (h Hit) key() string { return h.Name + "#" + h.Anchor }
 // Search sucht in den Abschnitten einer Collection unter prefix (ein
 // Verzeichnis mit '/' am Ende, mindestens docs/) nach den Formulierungen
 // queries: je Formulierung die Teilanfragen aus parseQuery, jede eine Liste
-// nach bm25(), zusammengeführt per gewichteter RRF (fusion.RRF). Höchstens
+// nach bm25(), alle Listen aller Formulierungen zusammengeführt per
+// gewichteter RRF (fusion.RRF), die erste Formulierung mit p.FirstQuery. Eine
+// weitere Liste, etwa die der semantischen Suche, käme dort dazu. Höchstens
 // limit Treffer, von einem Dokument höchstens p.MaxHitsPerDocument.
 // Formulierungen ohne Wort zählen nicht.
 func (r *Replica) Search(ctx context.Context, collection, prefix string, queries []string, limit int,
@@ -163,22 +169,28 @@ func (r *Replica) Search(ctx context.Context, collection, prefix string, queries
 		lists = append(lists, fusion.List{Weight: weight, Keys: keys})
 		return keys, nil
 	}
+	var parsed []parsedQuery
 	for _, q := range queries {
-		pq := parseQuery(q, p.StopWords)
-		if len(pq.terms) == 0 {
-			continue
+		if pq := parseQuery(q, p.StopWords); len(pq.terms) > 0 {
+			parsed = append(parsed, pq)
 		}
-		if _, err := run(pq.allMatch(p.IdentForms), p.WeightAll); err != nil {
+	}
+	for i, pq := range parsed {
+		f := 1.0
+		if i == 0 && len(parsed) > 1 {
+			f = p.FirstQuery
+		}
+		if _, err := run(pq.allMatch(p.IdentForms), f*p.WeightAll); err != nil {
 			return nil, err
 		}
-		keys, err := run(pq.identMatch(p.IdentForms), p.WeightIdent)
+		keys, err := run(pq.identMatch(p.IdentForms), f*p.WeightIdent)
 		if err != nil {
 			return nil, err
 		}
 		for _, k := range keys {
 			identKeys[k] = true
 		}
-		if _, err := run(pq.anyMatch(p.IdentParts, p.IdentForms), p.WeightAny); err != nil {
+		if _, err := run(pq.anyMatch(p.IdentParts, p.IdentForms), f*p.WeightAny); err != nil {
 			return nil, err
 		}
 	}

@@ -24,12 +24,17 @@ const (
 	SearchMaxLimit     = 50
 )
 
+// SearchMaxQueries ist, wie viele Formulierungen search höchstens nimmt,
+// query und queries zusammen.
+const SearchMaxQueries = 5
+
 // SearchInput sind die Argumente von search.
 type SearchInput struct {
-	Query      string `json:"query" jsonschema:"einfache Wörter auf Englisch, auch eine Frage; keine Suchsyntax"`
-	Collection string `json:"collection,omitempty" jsonschema:"<hub>:<collection> oder <hub>:, Hub-Teil entbehrlich bei nur einem Hub; leer alle lesbaren Collections aller angemeldeten Hubs"`
-	Path       string `json:"path,omitempty" jsonschema:"nur unter diesem Verzeichnis: docs oder darunter, etwa docs/manual"`
-	Limit      int    `json:"limit,omitempty" jsonschema:"höchstens so viele Treffer je Collection, Standard 10, höchstens 50"`
+	Query      string   `json:"query,omitempty" jsonschema:"eine Formulierung: einfache Wörter, auch eine Frage; keine Suchsyntax"`
+	Queries    []string `json:"queries,omitempty" jsonschema:"mehrere Formulierungen derselben Frage, die erste zählt am meisten; höchstens 5 mit query zusammen"`
+	Collection string   `json:"collection,omitempty" jsonschema:"<hub>:<collection> oder <hub>:, Hub-Teil entbehrlich bei nur einem Hub; leer alle lesbaren Collections aller angemeldeten Hubs"`
+	Path       string   `json:"path,omitempty" jsonschema:"nur unter diesem Verzeichnis: docs oder darunter, etwa docs/manual"`
+	Limit      int      `json:"limit,omitempty" jsonschema:"höchstens so viele Treffer je Collection, Standard 10, höchstens 50"`
 }
 
 // SearchOutput ist die Antwort von search: je Collection mit Treffern eine
@@ -87,8 +92,9 @@ func (n *Node) search(ctx context.Context, req *mcp.CallToolRequest, in SearchIn
 }
 
 func (n *Node) doSearch(ctx context.Context, req *mcp.CallToolRequest, in SearchInput) (SearchOutput, error) {
-	if !replica.HasTerms(in.Query) {
-		return SearchOutput{}, &toolError{msg: "query fehlt: erwartet einfache Wörter auf Englisch"}
+	queries, err := searchQueries(in.Query, in.Queries)
+	if err != nil {
+		return SearchOutput{}, err
 	}
 	limit, err := searchLimit(in.Limit)
 	if err != nil {
@@ -108,7 +114,7 @@ func (n *Node) doSearch(ctx context.Context, req *mcp.CallToolRequest, in Search
 			if only != "" && c != only {
 				continue
 			}
-			hits, err := a.rep.Search(ctx, c, prefix, []string{in.Query}, limit, replica.DefaultSearchParams())
+			hits, err := a.rep.Search(ctx, c, prefix, queries, limit, replica.DefaultSearchParams())
 			if err != nil {
 				return err
 			}
@@ -156,6 +162,30 @@ func (n *Node) doSearch(ctx context.Context, req *mcp.CallToolRequest, in Search
 			"oder andere englische Wörter."
 	}
 	reqlog.Note(ctx, "hits", fmt.Sprint(len(out.Results)))
+	return out, nil
+}
+
+// searchQueries legt query und queries zu einer Liste von Formulierungen
+// zusammen, query zuerst. Einträge ohne Wort fallen weg; bleibt keiner, fehlt
+// die Anfrage. Mehr als SearchMaxQueries Einträge sind ein Fehler.
+func searchQueries(query string, queries []string) ([]string, error) {
+	all := queries
+	if query != "" {
+		all = append([]string{query}, queries...)
+	}
+	if len(all) > SearchMaxQueries {
+		return nil, &toolError{msg: fmt.Sprintf("%d Formulierungen: höchstens %d in query und queries zusammen",
+			len(all), SearchMaxQueries)}
+	}
+	var out []string
+	for _, q := range all {
+		if replica.HasTerms(q) {
+			out = append(out, q)
+		}
+	}
+	if len(out) == 0 {
+		return nil, &toolError{msg: "query fehlt: erwartet in query oder queries einfache Wörter, am besten auf Englisch"}
+	}
 	return out, nil
 }
 

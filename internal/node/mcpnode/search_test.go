@@ -209,3 +209,50 @@ func TestSearchFindsOwnWrite(t *testing.T) {
 		t.Errorf("Treffer ohne Abgleich: %v", names)
 	}
 }
+
+// Mehrere Formulierungen: queries allein, query und queries zusammen, leere
+// Einträge fallen weg, zu viele sind ein Fehler.
+func TestSearchQueries(t *testing.T) {
+	e := newDocEnv(t)
+	keph := e.hubs["keph"]
+	keph.put("wissen", "docs/a.md", "# Rotation\nThe token rotates weekly.\n")
+	keph.put("wissen", "docs/b.md", "# Schlüssel\nDer Schlüssel wird gedreht.\n")
+	e.sync(t)
+	names := func(in SearchInput) ([]string, string) {
+		t.Helper()
+		var out SearchOutput
+		_, errText := e.call(t, e.otto(), "search", in, &out)
+		var got []string
+		for _, r := range out.Results {
+			for _, h := range r.Hits {
+				got = append(got, h.Name)
+			}
+		}
+		return got, errText
+	}
+	if got, errText := names(SearchInput{Queries: []string{"token rotation"}}); errText != "" ||
+		!reflect.DeepEqual(got, []string{"docs/a.md"}) {
+		t.Errorf("queries allein: %v %q", got, errText)
+	}
+	got, errText := names(SearchInput{Query: "token rotation", Queries: []string{"Schlüssel gedreht"}})
+	if errText != "" || !reflect.DeepEqual(got, []string{"docs/a.md", "docs/b.md"}) {
+		t.Errorf("query und queries: %v %q", got, errText)
+	}
+	if got, errText := names(SearchInput{Queries: []string{"", " ?! ", "Schlüssel"}}); errText != "" ||
+		!reflect.DeepEqual(got, []string{"docs/b.md"}) {
+		t.Errorf("leere Einträge: %v %q", got, errText)
+	}
+	for _, c := range []struct {
+		in   SearchInput
+		want string
+	}{
+		{SearchInput{Queries: []string{"", " "}}, "query fehlt"},
+		{SearchInput{}, "query fehlt"},
+		{SearchInput{Query: "a", Queries: []string{"b", "c", "d", "e", "f"}}, "höchstens 5"},
+		{SearchInput{Queries: []string{"a", "b", "c", "d", "e", "f"}}, "höchstens 5"},
+	} {
+		if _, errText := e.call(t, e.otto(), "search", c.in, nil); !strings.Contains(errText, c.want) {
+			t.Errorf("%+v: %q", c.in, errText)
+		}
+	}
+}
