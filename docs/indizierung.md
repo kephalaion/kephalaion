@@ -322,6 +322,53 @@ Task 033: der Parameter **`frontmatter`** wie bei `list` — je geändertem `.md
 Frontmatter, so dass die KI Titel, Beschreibung und Fragen sieht, ohne jedes Dokument zu lesen.
 Bekannte Grenze: Wer ein Dokument aus `path` heraus umbenennt, erscheint dort nicht mehr.
 
+## Suche messen
+
+Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, nicht vermutet
+(Task 046). Das Messprogramm liegt im Repo, Goldset und Replica nie.
+
+- **Goldset:** ein Testsatz aus Fällen, je Fall eine Frage im Wortlaut, wahlweise die englische
+  Anfrage eines Agenten, Sprache (`de`, `en`, `ident` für Bezeichner) und die richtigen
+  Abschnitte (Dokument und Anker, Grad 2 = beantwortet, 1 = hilft). Es liegt als JSONL in einer
+  Collection (Standard `kephalaion-dev`, `results/2026-12-01-goldset-omni/goldset.jsonl`) und
+  bezieht sich auf die Doku einer anderen Collection (Standard `omni`). Inhalte aus beiden kommen
+  nie ins Repo, auch nicht in Tests, Commit-Texte oder diese Doku.
+- **Messprogramm:** `tools/searcheval`, im Hauptmodul hinter dem Build-Tag `searcheval` — `make
+  check`, `go vet` und der normale Bau sehen es nicht. Es ruft denselben Weg wie das Werkzeug
+  `search` (`replica.Search` mit `replica.SearchParams`); die freien Parameter kommen über `-params`
+  (JSON), fehlende Felder haben die Standardwerte des Codes. Es gibt keine zweite Fassung einer
+  Regel im Messprogramm.
+- **Ein Befehl:** `make searcheval` kopiert die Replica mit `sqlite3 <replica> ".backup <ziel>"`
+  nach `/tmp/kephalaion-searcheval/` (Verzeichnis nur für den eigenen User; die laufende Datei wird
+  nie geöffnet oder geändert), liest das Goldset aus der Kopie und misst. Weitere Flags über
+  `SEARCHEVAL_ARGS`, etwa `SEARCHEVAL_ARGS='-split dev -out /tmp/kephalaion-searcheval/a.json'`;
+  Ort und Name des Goldsets über `GOLD_COLLECTION` und `GOLD_NAME`, die Replica über
+  `SEARCHEVAL_REPLICA`. Die Replica enthält alle Collections ihres Hubs: Die Kopie wird nach der
+  Messung gelöscht. Tokens liegen nicht in der Replica.
+- **Ausgabe** je Paar aus Gruppe (alle im Wortlaut, deutsch, englisch, Bezeichner) und Variante
+  (`question` = Wortlaut, `agent_en` = nur die englische Agentenanfrage deutscher Fälle, `multi` =
+  beides zusammen als `queries`): n, Hit@1/3/5, MRR, Recall@5 und der Anteil mit Text (unten); je
+  einmal mit und ohne Fälle, die die Doku nicht beantwortet (`unanswered`). Mit `-baseline
+  <datei>` (eine frühere Ausgabe von `-out`) kommen die Differenzen und Gewinn und Verlust je Fall
+  dazu.
+- **Dev/Test-Split:** fest, je Sprache nach einem Hash der Fall-id geschichtet, 60 % dev
+  (`-split dev|test|all`). Parameter werden nur auf dem Dev-Split gesucht (`-sweep`: Koordinatensuche
+  über eine JSON-Liste von Parametern und Werten, nur mit `-split dev`); der Test-Split bestätigt
+  einmal am Ende.
+
+Regeln der Optimierschleife:
+
+1. Jede Änderung, die die Rangfolge ändern kann, wird vorher und nachher gemessen.
+2. Freie Parameter werden nur auf dem Dev-Split gewählt, nach Hit@5 und MRR über alle Paare, mit
+   der Nebenbedingung, dass kein Paar unter seinen Ausgangswert auf dem Dev-Split fällt.
+3. Bestätigt wird einmal am Ende auf dem Test-Split. Fällt die Wahl dort ab, wird einmal der
+   robustere, einfachere Wert genommen, ohne auf dem Test-Split nachzuoptimieren.
+4. Was nach Messung nichts bringt oder schadet, wird zurückgenommen oder abgeschaltet.
+5. Jede Messung steht als Zeile im Messbericht (in der Collection unter `results/`, nicht im Repo).
+
+Mit rund 50 Fällen sind nur Unterschiede ab etwa 10 Punkten belastbar; kleinere Gewinne gelten
+als „im Rauschen“.
+
 ## Herkunft
 
 Übergabe aus einer k-playbook-Sitzung am 2026-10-16. Was dort schon galt:

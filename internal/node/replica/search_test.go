@@ -38,7 +38,7 @@ func TestSearch(t *testing.T) {
 		row("d4", "v", "docs/x.md", 4, 1, "# X\nreplica sync\n"),
 	)
 	ctx := context.Background()
-	hits, err := r.Search(ctx, "w", "docs/", MatchQuery("how does the replica sync?"), 10)
+	hits, err := r.Search(ctx, "w", "docs/", MatchQuery("how does the replica sync?"), 10, DefaultSearchParams())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestSearch(t *testing.T) {
 	if len(hits) == 0 || hits[0].Name != "docs/manual/sync.md" {
 		t.Fatalf("erster Treffer: %v", got)
 	}
-	if perDoc["docs/generated/many.md"] != MaxHitsPerDocument || perDoc["docs/other.md"] != 1 {
+	if perDoc["docs/generated/many.md"] != DefaultSearchParams().MaxHitsPerDocument || perDoc["docs/other.md"] != 1 {
 		t.Errorf("je Dokument: %v", got)
 	}
 	h := hits[0]
@@ -64,14 +64,14 @@ func TestSearch(t *testing.T) {
 		}
 	}
 	// path und limit.
-	hits, err = r.Search(ctx, "w", "docs/generated/", MatchQuery("replica"), 2)
+	hits, err = r.Search(ctx, "w", "docs/generated/", MatchQuery("replica"), 2, DefaultSearchParams())
 	if err != nil || len(hits) != 2 || hits[0].Name != "docs/generated/many.md" {
 		t.Errorf("path/limit: %+v %v", hits, err)
 	}
-	if hits, _ := r.Search(ctx, "w", "docs/", MatchQuery("zebra"), 10); len(hits) != 0 {
+	if hits, _ := r.Search(ctx, "w", "docs/", MatchQuery("zebra"), 10, DefaultSearchParams()); len(hits) != 0 {
 		t.Errorf("zebra: %+v", hits)
 	}
-	if hits, _ := r.Search(ctx, "w", "docs/", "", 10); len(hits) != 0 {
+	if hits, _ := r.Search(ctx, "w", "docs/", "", 10, DefaultSearchParams()); len(hits) != 0 {
 		t.Errorf("leer: %+v", hits)
 	}
 }

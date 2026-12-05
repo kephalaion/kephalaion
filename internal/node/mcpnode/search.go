@@ -109,7 +109,7 @@ func (n *Node) doSearch(ctx context.Context, req *mcp.CallToolRequest, in Search
 			if only != "" && c != only {
 				continue
 			}
-			hits, err := a.rep.Search(ctx, c, prefix, match, limit)
+			hits, err := a.rep.Search(ctx, c, prefix, match, limit, replica.DefaultSearchParams())
 			if err != nil {
 				return err
 			}

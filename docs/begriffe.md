@@ -731,6 +731,12 @@ Ausführlich: [`konzept.md`](konzept.md).
   und `limit` (Standard 10, höchstens 50); Antwort je Collection eine Liste `hits`, ohne Treffer
   ein Hinweis auf `docs/index.md`. Keine Treffer sind **index.md**, `docs/README.md` und
   **notice**.
+- **goldset** (Goldset) — Testsatz für **search**: je Fall eine Frage, wahlweise die englische
+  Anfrage eines Agenten, Sprache und die richtigen **section**s mit Grad. Liegt in einer
+  Collection, nie im Repo; gemessen wird mit dem **searcheval**.
+- **searcheval** (Messprogramm) — `tools/searcheval`, hinter dem Build-Tag `searcheval`: misst
+  **search** an einem **goldset** gegen eine Kopie einer Replica, auf demselben Weg wie das
+  Werkzeug; `make searcheval` kopiert und misst in einem Schritt.
 - **list** — Werkzeug des Nodes: Inhalt eines Verzeichnisses aus der Replica, ohne Löschmarken
   und `SYSTEM:`-Namen; ohne `collection` die lesbaren Collections. Sortiert nach `name`,
   `created` oder `updated`, geblättert mit `limit` und `cursor`, gefiltert mit `mask`.

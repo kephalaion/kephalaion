@@ -13,7 +13,7 @@ SUMS_FILE := SHA256SUMS
 RELEASE_TARGETS := linux-amd64 linux-arm64 darwin-amd64 darwin-arm64
 # Verzeichnisse mit Go-Code des Projekts. Nicht `.`: darunter liegt die
 # k-playbook-Installation mit eigenem Go-Code, der hier nicht geprüft wird.
-GO_DIRS := cmd internal
+GO_DIRS := cmd internal tools
 
 # Werkzeug für make mutate, per go run in genau dieser Fassung: Es landet weder
 # in go.mod noch in ~/go/bin.
@@ -35,7 +35,7 @@ HOST_TARGET = $(shell go env GOOS)-$(shell go env GOARCH)
 # -buildvcs=false, weil der Commit ausdrücklich per -ldflags kommt.
 LDFLAGS = -s -w -X $(BUILDINFO).Version=$(VERSION) -X $(BUILDINFO).Commit=$(COMMIT)
 
-.PHONY: help build test check check-quick check-toolchain race cover mutate dist dist-host dev-install vscode-test vscode-vsix vscode-verify vscode-install clean
+.PHONY: help build test check check-quick check-toolchain race cover mutate searcheval dist dist-host dev-install vscode-test vscode-vsix vscode-verify vscode-install clean
 
 # Die Erweiterung für VS Code steckt im Binary (internal/vscodeext, go:embed).
 # vscode-vsix baut sie mit vsce in fester Fassung per npx (braucht Node.js und
@@ -62,6 +62,7 @@ help: ## Zeigt diese Hilfe an
 	@echo "  VERSION=v0.1.0            Version im Binary, sonst dev"
 	@echo "  REQUIRE_VSCODE=1          ohne Erweiterung für VS Code nicht bauen (Release, CI)"
 	@echo "  MUTATE=./internal/ident   make mutate nur für dieses Paket"
+	@echo "  SEARCHEVAL_ARGS='-split test'  weitere Flags für make searcheval"
 	@echo ""
 
 define build_binaries
@@ -145,6 +146,28 @@ check-toolchain: ## Prüft, ob die Toolchain aus go.mod läuft
 	    exit 1; \
 	  }; \
 	  echo "Toolchain: $$have"
+
+# Die Suche messen (docs/indizierung.md, „Suche messen“): kopiert die Replica
+# mit sqlite3 .backup nach SEARCHEVAL_DIR (Rechte nur für den eigenen User),
+# liest das Goldset aus der Kopie und misst mit tools/searcheval (Build-Tag
+# searcheval). Die Replica enthält alle Collections ihres Hubs, deshalb nur
+# unter /tmp und nach der Messung zu löschen. Hier stehen nur Ort und Name des
+# Goldsets, nie sein Inhalt.
+SEARCHEVAL_DIR ?= /tmp/kephalaion-searcheval
+SEARCHEVAL_REPLICA ?= $(HOME)/.local/share/kephalaion/replicas/vm.db
+GOLD_COLLECTION ?= kephalaion-dev
+GOLD_NAME ?= results/2026-12-01-goldset-omni/goldset.jsonl
+SEARCHEVAL_ARGS ?=
+
+searcheval: ## Misst die Suche am Goldset gegen eine Kopie der Replica (SEARCHEVAL_ARGS)
+	@set -eu; \
+	  umask 077; \
+	  mkdir -p "$(SEARCHEVAL_DIR)"; \
+	  chmod 700 "$(SEARCHEVAL_DIR)"; \
+	  rm -f "$(SEARCHEVAL_DIR)/replica.db"; \
+	  sqlite3 "$(SEARCHEVAL_REPLICA)" ".backup '$(SEARCHEVAL_DIR)/replica.db'"
+	go run -tags searcheval ./tools/searcheval -db "$(SEARCHEVAL_DIR)/replica.db" \
+	  -gold-collection "$(GOLD_COLLECTION)" -gold-name "$(GOLD_NAME)" $(SEARCHEVAL_ARGS)
 
 # Der Race-Detector braucht cgo und damit einen C-Compiler; das Binary selbst
 # baut weiter ohne.

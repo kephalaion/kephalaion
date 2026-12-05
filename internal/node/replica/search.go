@@ -12,28 +12,42 @@ import (
 // Gewichte nach docs/indizierung.md, Entscheidung 12 — Titel, Überschriften
 // und questions hoch, description und hints mittel, der Text normal.
 
-// Gewichte der Spalten von sections_fts in bm25(), in ihrer Reihenfolge:
-// title, headings, questions, description, hints, body. Nachzustellen nach
-// Messung.
-const (
-	weightHigh   = 8.0
-	weightMedium = 3.0
-	weightNormal = 1.0
-)
-
 // MaxQueryWords begrenzt die Wörter einer Anfrage; der Rest fällt weg.
 const MaxQueryWords = 32
 
-// MaxHitsPerDocument ist, wie viele Abschnitte eines Dokuments eine Liste
-// höchstens trägt (Entscheidung 21).
-const MaxHitsPerDocument = 3
+// SearchParams sind die freien Parameter der Suche. Werkzeug und
+// Messprogramm (tools/searcheval) gehen denselben Weg; die Standardwerte
+// (DefaultSearchParams) sind die gemessenen. Die JSON-Namen sind die des
+// Messprogramms (-params).
+type SearchParams struct {
+	// Weights sind die Gewichte der Spalten von sections_fts in bm25(), in
+	// ihrer Reihenfolge: title, headings, questions, description, hints, body.
+	Weights [6]float64 `json:"weights"`
+	// MaxHitsPerDocument ist, wie viele Abschnitte eines Dokuments eine
+	// Liste höchstens trägt.
+	MaxHitsPerDocument int `json:"max_hits_per_document"`
+}
 
-var qSearch = fmt.Sprintf(`SELECT s.name, s.anchor, s.heading, s.headings, s.title, s.description,
+// DefaultSearchParams liefert die Standardwerte der Suche: Titel,
+// Überschriften und questions hoch, description und hints mittel, der Text
+// normal (Entscheidung 12); höchstens drei Abschnitte je Dokument
+// (Entscheidung 21).
+func DefaultSearchParams() SearchParams {
+	return SearchParams{
+		Weights:            [6]float64{8, 8, 8, 3, 3, 1},
+		MaxHitsPerDocument: 3,
+	}
+}
+
+// searchSQL ist die Anfrage an den Index mit den Gewichten aus p.
+func searchSQL(p SearchParams) string {
+	w := p.Weights
+	return fmt.Sprintf(`SELECT s.name, s.anchor, s.heading, s.headings, s.title, s.description,
 		snippet(sections_fts, 5, '', '', '…', 24)
 	FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid
 	WHERE sections_fts MATCH ? AND s.collection = ? AND s.name >= ? AND s.name < ?
-	ORDER BY bm25(sections_fts, %[1]g, %[1]g, %[1]g, %[2]g, %[2]g, %[3]g), s.name, s.ord`,
-	weightHigh, weightMedium, weightNormal)
+	ORDER BY bm25(sections_fts, %g, %g, %g, %g, %g, %g), s.name, s.ord`, w[0], w[1], w[2], w[3], w[4], w[5])
+}
 
 // Hit ist ein Treffer: ein Abschnitt mit den Feldern seines Dokuments.
 type Hit struct {
@@ -63,14 +77,14 @@ func MatchQuery(query string) string {
 
 // Search sucht in den Abschnitten einer Collection unter prefix (ein
 // Verzeichnis mit '/' am Ende, mindestens docs/), nach Rang: höchstens limit
-// Treffer, von einem Dokument höchstens MaxHitsPerDocument. match ist eine
+// Treffer, von einem Dokument höchstens p.MaxHitsPerDocument. match ist eine
 // Anfrage aus MatchQuery.
-func (r *Replica) Search(ctx context.Context, collection, prefix, match string, limit int) ([]Hit, error) {
+func (r *Replica) Search(ctx context.Context, collection, prefix, match string, limit int, p SearchParams) ([]Hit, error) {
 	if match == "" || limit <= 0 {
 		return []Hit{}, nil
 	}
 	hi := prefix[:len(prefix)-1] + "0"
-	rows, err := r.db.QueryContext(ctx, qSearch, match, collection, prefix, hi)
+	rows, err := r.db.QueryContext(ctx, searchSQL(p), match, collection, prefix, hi)
 	if err != nil {
 		return nil, fmt.Errorf("Suche: %w", err)
 	}
@@ -85,7 +99,7 @@ func (r *Replica) Search(ctx context.Context, collection, prefix, match string, 
 			return nil, fmt.Errorf("Suche: %w", err)
 		}
 		key := h.Name + "#" + h.Anchor
-		if seen[key] || perDoc[h.Name] >= MaxHitsPerDocument {
+		if seen[key] || perDoc[h.Name] >= p.MaxHitsPerDocument {
 			continue
 		}
 		seen[key] = true
