@@ -1,8 +1,9 @@
 # Fortschritt
 
 Stand: 2026-12-05 (Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
-Gewichte je Spalte, `queries`, Text der besten Abschnitte — Etappen 1–5 ausgeführt, die
-Endmessung und die Probe am echten Node stehen aus; 2026-11-26: Task 045 VS Code: der Baum zeigt ohne Einstellung nur die Collection des
+Gewichte je Spalte, `queries`, Text der besten Abschnitte — Etappen 1–6 ausgeführt, Abnahme am
+Goldset erfüllt, mit `make dev-install` am Node; Rang und Text in einer neuen Sitzung sind
+Nacharbeit des Nutzers; 2026-11-26: Task 045 VS Code: der Baum zeigt ohne Einstellung nur die Collection des
 Projekts aus `.k-playbook/K-PLAYBOOK.yaml` — gebaut und dokumentiert, die Handgriffe 15 und 16
 im echten VS Code sind Nacharbeit des Nutzers; Task 044 VS Code: Einbinden von Collections als Workspace-Ordner entfernt,
 `keph://`-Ordner neben dem Projekt nimmt die Erweiterung ohne Einstellung heraus — gebaut und
@@ -472,7 +473,7 @@ ist Nacharbeit des Nutzers)
 ## In Arbeit
 
 - **Task 046 (`046-lokale-suche-verbessern`) — lokale Suche verbessern** (2026-12-05, Etappen
-  1–5 ausgeführt; `docs/indizierung.md`, „Entschieden am 2026-12-05“, „Suche messen“):
+  1–6 ausgeführt; `docs/indizierung.md`, „Entschieden am 2026-12-05“, „Suche messen“):
   - Messprogramm `tools/searcheval` (Build-Tag `searcheval`) und `make searcheval`: Kopie der
     Replica, Goldset aus der Collection, Hit@5 und MRR je Gruppe und Variante, Dev-/Test-Split,
     Koordinatensuche auf Dev; Messbericht unter `keph:/results/2026-12-05-lokale-suche/`;
@@ -482,8 +483,11 @@ ist Nacharbeit des Nutzers)
     je Spalte neu, Felder des Dokuments mit eigenem Faktor, ein Abschnitt je Dokument;
   - `search` mit `queries` (höchstens 5) und `max_tokens`; die besten drei Treffer tragen
     `text`/`truncated` (`replica/text.go`); Beschreibung und `instructions.md` neu;
-  - offen: Etappe 6 — Endmessung auf Test und allen Fällen, `make dev-install`, Probe am
-    echten Node; Todo 33 (Segmente von FTS5 im laufenden Abgleich zusammenlegen).
+  - Endmessung: Hit@5/MRR aller Fragen im Wortlaut von 0,55/0,47 auf 0,73/0,65, auf dem
+    Test-Split +0,10/+0,11; kein Paar unter dem Ausgangswert; `make dev-install` am 2026-12-05;
+  - offen: Probe in einer neuen Sitzung (siehe „Zu testen“); Todo 33 (Segmente von FTS5 im
+    laufenden Abgleich zusammenlegen); Release und Meldung an k-playbook zur Umstellung auf
+    `queries`.
 
 - **Task 045 (`045-vscode-baum-eigene-collection`) — VS Code: Baum zeigt ohne Einstellung nur
   die Collection des Projekts** (2026-11-26, Etappen 1–3 ausgeführt; `docs/vscode.md`,
@@ -843,6 +847,12 @@ ist Nacharbeit des Nutzers)
   - Index für `CollectionCountDocs`/`AccountRows` prüfen, jetzt wo es Dokumente gibt.
 
 ## Zu testen
+
+- **Task 046 — `search` in einer neuen Sitzung** (nur der Nutzer; nach `make dev-install` und
+  Neustart der Sitzung): Eine Sitzung, die vor dem Update lief, lehnt die Antwort von `search` ab,
+  weil ihr gespeichertes Ausgabeschema `text` und `truncated` nicht kennt. In einer neuen
+  Sitzung prüfen, dass `search` `queries` und `max_tokens` anbietet, die besten drei Treffer
+  `text` tragen und der Rang zum Messbericht passt (drei Fälle aus dem Goldset je Sprache).
 
 - **Task 043/044 — Baumansicht im echten VS Code** (nur der Nutzer; nach einem Build mit der
   Erweiterung, `make vscode-install`): der Baum ist am 2026-11-25 geprüft. Offen sind die
