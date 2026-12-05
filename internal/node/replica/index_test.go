@@ -195,3 +195,22 @@ func TestIndexColumns(t *testing.T) {
 		t.Errorf("nach Neubau: %v", got)
 	}
 }
+
+// keywords (Fassung 3) ist ein Feld des Dokuments: an jedem Abschnitt, leer
+// bei einem Dokument ohne das Feld.
+func TestIndexKeywords(t *testing.T) {
+	r := readReplica(t, 10,
+		row("d1", "w", "docs/hive.md", 1, 1, "---\ntitle: Hive inspection\nkeywords:\n  - Bienenstock\n  - Wabenkontrolle\n---\n"+
+			"# Hive inspection\nOpen the lid.\n## Frames\nCheck each frame.\n"),
+		row("d2", "w", "docs/honey.md", 2, 1, "# Honey harvest\nExtract the honey.\n"),
+	)
+	if n := matches(t, r, "keywords:bienenstock"); n != 2 {
+		t.Errorf("keywords an jedem Abschnitt: %d", n)
+	}
+	if n := matches(t, r, "keywords:honey OR keywords:harvest"); n != 0 {
+		t.Errorf("Dokument ohne keywords: %d", n)
+	}
+	if n := matches(t, r, "body:bienenstock OR title:bienenstock"); n != 0 {
+		t.Errorf("keywords nur in ihrer Spalte: %d", n)
+	}
+}

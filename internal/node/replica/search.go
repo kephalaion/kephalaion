@@ -26,7 +26,7 @@ type SearchParams struct {
 	// Weights sind die Gewichte der Spalten von sections_fts in bm25().
 	Weights ColumnWeights `json:"weights"`
 	// LeadDoc und OtherDoc sind die Faktoren, mit denen die Felder des
-	// Dokuments (title, questions, description, hints) in den Rang eines
+	// Dokuments (title, questions, description, hints, keywords) in den Rang eines
 	// Abschnitts eingehen: beim ersten Abschnitt LeadDoc, sonst OtherDoc.
 	// So heben sie nicht jeden Abschnitt eines Dokuments gleich.
 	LeadDoc  float64 `json:"lead_doc"`
@@ -68,6 +68,9 @@ type ColumnWeights struct {
 	Body        float64 `json:"body"`
 	Heading     float64 `json:"heading"`
 	Idents      float64 `json:"idents"`
+	// Keywords ist ein Feld des Dokuments wie Title: Es geht mit LeadDoc
+	// bzw. OtherDoc in den Rang ein.
+	Keywords float64 `json:"keywords"`
 }
 
 // DefaultSearchParams liefert die Standardwerte der Suche, gewählt am
@@ -79,7 +82,7 @@ type ColumnWeights struct {
 func DefaultSearchParams() SearchParams {
 	return SearchParams{
 		Weights: ColumnWeights{Title: 8, Headings: 1, Questions: 8, Description: 1, Hints: 3, Body: 0.5, Heading: 8,
-			Idents: 0},
+			Idents: 0, Keywords: 0.5},
 		LeadDoc:            0.5,
 		OtherDoc:           0.5,
 		MaxHitsPerDocument: 1,
@@ -104,10 +107,10 @@ func searchSQL(p SearchParams) string {
 	return fmt.Sprintf(`SELECT s.id, s.name, s.anchor, s.heading, s.headings, s.title, s.description
 	FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid
 	WHERE sections_fts MATCH ? AND s.collection = ? AND s.name >= ? AND s.name < ?
-	ORDER BY bm25(sections_fts, 0, %g, 0, 0, 0, %g, %g, %g)
-		+ (CASE WHEN s.ord = 0 THEN %g ELSE %g END) * bm25(sections_fts, %g, 0, %g, %g, %g, 0, 0, 0), s.name, s.ord
+	ORDER BY bm25(sections_fts, 0, %g, 0, 0, 0, %g, %g, %g, 0)
+		+ (CASE WHEN s.ord = 0 THEN %g ELSE %g END) * bm25(sections_fts, %g, 0, %g, %g, %g, 0, 0, 0, %g), s.name, s.ord
 	LIMIT ?`, w.Headings, w.Body, w.Heading, w.Idents, p.LeadDoc, p.OtherDoc, w.Title, w.Questions, w.Description,
-		w.Hints)
+		w.Hints, w.Keywords)
 }
 
 // qExcerpt ist der Auszug eines Abschnitts zu einer Anfrage. Er wird nur für

@@ -208,3 +208,45 @@ func TestAttachText(t *testing.T) {
 		t.Errorf("gekürzt: %+v, Budget %+v", hits, b)
 	}
 }
+
+// Ein deutsches Schlagwort findet den englischen Abschnitt über keywords;
+// für Dokumente ohne das Feld ändert sein Gewicht nichts.
+func TestSearchKeywords(t *testing.T) {
+	r := readReplica(t, 10,
+		row("d1", "w", "docs/hive.md", 1, 1, "---\ntitle: Hive inspection\nkeywords:\n  - Bienenstock\n  - Wabenkontrolle\n"+
+			"  - Imkerei\n---\n# Hive inspection\nOpen the lid and look inside.\n## Frames\nCheck each frame for brood.\n"),
+		row("d2", "w", "docs/honey.md", 2, 1, "# Honey harvest\nExtract the honey from the frames.\n## Storage\n"+
+			"Keep jars cool and dry.\n"),
+		row("d3", "w", "docs/tools.md", 3, 1, "# Tools\nA smoker calms the bees before you open the lid.\n"),
+	)
+	ctx := context.Background()
+	p := DefaultSearchParams()
+	hits, err := r.Search(ctx, "w", "docs/", []string{"Wie mache ich die Wabenkontrolle im Bienenstock?"}, 10, p)
+	if err != nil || len(hits) == 0 || hits[0].Name != "docs/hive.md" || hits[0].Anchor != "hive-inspection" {
+		t.Fatalf("deutsches Schlagwort: %+v %v", hits, err)
+	}
+	// Ohne Gewicht der Spalte findet die Anfrage das Dokument zwar (MATCH
+	// gilt allen Spalten), aber nicht mehr vor den anderen.
+	keys := func(p SearchParams, q string) []string {
+		t.Helper()
+		hits, err := r.Search(ctx, "w", "docs/", []string{q}, 10, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, h := range hits {
+			out = append(out, h.Name+"#"+h.Anchor)
+		}
+		return out
+	}
+	off := DefaultSearchParams()
+	off.Weights.Keywords = 0
+	for _, q := range []string{"open the lid", "honey frames", "keep jars cool"} {
+		if a, b := keys(p, q), keys(off, q); !reflect.DeepEqual(a, b) {
+			t.Errorf("%q: mit keywords %v, ohne %v", q, a, b)
+		}
+	}
+	if got := keys(p, "Imkerei"); !reflect.DeepEqual(got, []string{"docs/hive.md#hive-inspection"}) {
+		t.Errorf("Imkerei: %v", got)
+	}
+}

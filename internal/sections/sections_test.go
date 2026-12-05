@@ -134,3 +134,22 @@ func TestAnchor(t *testing.T) {
 		t.Error("Find leer")
 	}
 }
+
+// keywords wie questions: eine Liste von Texten oder ein Text; was kein Text
+// ist, wird übergangen.
+func TestParseKeywords(t *testing.T) {
+	d := Parse("docs/hive.md", "---\ntitle: Hive inspection\nkeywords:\n  - Bienenstock\n  - Wabe  prüfen\n"+
+		"  - {a: b}\n  - [x]\n  - 7\n---\n# Hive inspection\nOpen the lid.\n")
+	if want := []string{"Bienenstock", "Wabe prüfen", "7"}; !reflect.DeepEqual(d.Keywords, want) {
+		t.Errorf("Keywords = %q, erwartet %q", d.Keywords, want)
+	}
+	if d := Parse("docs/hive.md", "---\nkeywords: Imkerei\n---\n# H\n"); !reflect.DeepEqual(d.Keywords, []string{"Imkerei"}) {
+		t.Errorf("ein Text: %q", d.Keywords)
+	}
+	if d := Parse("docs/hive.md", "---\nkeywords: {a: b}\n---\n# H\n"); d.Keywords != nil {
+		t.Errorf("Unsinn: %q", d.Keywords)
+	}
+	if d := Parse("docs/guide.md", doc); d.Keywords != nil {
+		t.Errorf("ohne Feld: %q", d.Keywords)
+	}
+}
