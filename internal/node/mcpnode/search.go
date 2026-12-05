@@ -87,8 +87,7 @@ func (n *Node) search(ctx context.Context, req *mcp.CallToolRequest, in SearchIn
 }
 
 func (n *Node) doSearch(ctx context.Context, req *mcp.CallToolRequest, in SearchInput) (SearchOutput, error) {
-	match := replica.MatchQuery(in.Query)
-	if match == "" {
+	if !replica.HasTerms(in.Query) {
 		return SearchOutput{}, &toolError{msg: "query fehlt: erwartet einfache Wörter auf Englisch"}
 	}
 	limit, err := searchLimit(in.Limit)
@@ -109,7 +108,7 @@ func (n *Node) doSearch(ctx context.Context, req *mcp.CallToolRequest, in Search
 			if only != "" && c != only {
 				continue
 			}
-			hits, err := a.rep.Search(ctx, c, prefix, match, limit, replica.DefaultSearchParams())
+			hits, err := a.rep.Search(ctx, c, prefix, []string{in.Query}, limit, replica.DefaultSearchParams())
 			if err != nil {
 				return err
 			}

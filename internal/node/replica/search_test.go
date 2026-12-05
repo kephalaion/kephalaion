@@ -2,24 +2,79 @@ package replica
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 )
 
-func TestMatchQuery(t *testing.T) {
-	for in, want := range map[string]string{
-		"How do I install it?":     `"How" OR "do" OR "I" OR "install" OR "it"`,
-		`NEAR("a" b) OR -x* col:y`: `"NEAR" OR "a" OR "b" OR "OR" OR "x" OR "col" OR "y"`,
-		"Größe der index.md":       `"Größe" OR "der" OR "index" OR "md"`,
-		" ?! ":                     "",
+func TestParseQuery(t *testing.T) {
+	type want struct{ all, any, ident string }
+	for in, w := range map[string]want{
+		"How do I install it?": {all: `"install"`, any: `"install"`},
+		// Nur Füllwörter: Die Anfrage bleibt.
+		"what is this": {all: `"what" AND "is" AND "this"`, any: `"what" OR "is" OR "this"`},
+		// Syntax von FTS5 fällt heraus, Doppelte fallen weg.
+		`NEAR("a" b) OR -x* col:y`: {all: `"NEAR" AND "b" AND "x" AND "col:y"`,
+			any: `"NEAR" OR "b" OR "x" OR "col:y" OR "col" OR "y"`, ident: `"col:y"`},
+		"Wie groß ist die index.md?": {all: `"groß" AND "index.md"`, any: `"groß" OR "index.md" OR "index" OR "md"`,
+			ident: `"index.md"`},
+		"CACHE_FLUSH_LIMIT": {all: `"CACHE_FLUSH_LIMIT"`, any: `"CACHE_FLUSH_LIMIT" OR "CACHE" OR "FLUSH" OR "LIMIT"`,
+			ident: `"CACHE_FLUSH_LIMIT"`},
+		"where is fooBarService used": {all: `"fooBarService"`, any: `"fooBarService"`, ident: `"fooBarService"`},
+		"port 10.0.0.5:4711 v2":       {all: `"port" AND "10.0.0.5:4711" AND "v2"`, any: `"port" OR "10.0.0.5:4711" OR "10" OR "0" OR "5" OR "4711" OR "v2"`, ident: `"10.0.0.5:4711" OR "v2"`},
+		// Text in Anführungszeichen ist eine Phrase, ein " darin wird verdoppelt.
+		`error „Upload quota reached“ now`: {all: `"error" AND "Upload quota reached" AND "now"`,
+			any: `"error" OR "Upload quota reached" OR "Upload" OR "quota" OR "reached" OR "now"`, ident: `"Upload quota reached"`},
+		` ?! `: {},
 	} {
-		if got := MatchQuery(in); got != want {
-			t.Errorf("MatchQuery(%q) = %s", in, got)
+		q := parseQuery(in, true)
+		if got := q.allMatch(); got != w.all {
+			t.Errorf("allMatch(%q) = %s, erwartet %s", in, got, w.all)
+		}
+		if got := q.anyMatch(true); got != w.any {
+			t.Errorf("anyMatch(%q) = %s, erwartet %s", in, got, w.any)
+		}
+		if got := q.identMatch(); got != w.ident {
+			t.Errorf("identMatch(%q) = %s, erwartet %s", in, got, w.ident)
 		}
 	}
-	if got := MatchQuery(strings.Repeat("w ", 100)); strings.Count(got, `"w"`) != MaxQueryWords {
-		t.Errorf("Wörter nicht begrenzt: %d", strings.Count(got, `"w"`))
+	if got := parseQuery("the install", false).allMatch(); got != `"the" AND "install"` {
+		t.Errorf("ohne Füllwörter-Filter: %s", got)
+	}
+	var many strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&many, "w%c ", 'a'+rune(i%26))
+		many.WriteString(strings.Repeat("x", i%7+1) + fmt.Sprint(i) + "y ")
+	}
+	if n := len(parseQuery(many.String(), true).terms); n != MaxQueryWords {
+		t.Errorf("Wörter nicht begrenzt: %d", n)
+	}
+	if HasTerms(" ?! ") || !HasTerms("the") {
+		t.Error("HasTerms")
+	}
+}
+
+func TestIdent(t *testing.T) {
+	for tok, want := range map[string]bool{
+		"CACHE_FLUSH_LIMIT": true, "acme-utils": true, "index.md": true, "a:b": true, "queueDepthExceeded": true,
+		"OrderLineAutoRetryService": true, "v2": true, "45sec": true, "Kestrel": false, "ACME": false, "4711": false,
+		"word": false,
+	} {
+		if got := isIdent(tok); got != want {
+			t.Errorf("isIdent(%q) = %v", tok, got)
+		}
+	}
+	for tok, want := range map[string]string{
+		"OrderLineAutoRetryService": "Order Line Auto Retry Service",
+		"CACHE_FLUSH_LIMIT":         "CACHE FLUSH LIMIT",
+		"HTTPServerError":           "HTTP Server Error",
+		"retryCount":                "retry Count",
+		"plain":                     "plain",
+	} {
+		if got := strings.Join(identParts(tok), " "); got != want {
+			t.Errorf("identParts(%q) = %s", tok, got)
+		}
 	}
 }
 
@@ -38,7 +93,7 @@ func TestSearch(t *testing.T) {
 		row("d4", "v", "docs/x.md", 4, 1, "# X\nreplica sync\n"),
 	)
 	ctx := context.Background()
-	hits, err := r.Search(ctx, "w", "docs/", MatchQuery("how does the replica sync?"), 10, DefaultSearchParams())
+	hits, err := r.Search(ctx, "w", "docs/", []string{"how does the replica sync?"}, 10, DefaultSearchParams())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,14 +119,14 @@ func TestSearch(t *testing.T) {
 		}
 	}
 	// path und limit.
-	hits, err = r.Search(ctx, "w", "docs/generated/", MatchQuery("replica"), 2, DefaultSearchParams())
+	hits, err = r.Search(ctx, "w", "docs/generated/", []string{"replica"}, 2, DefaultSearchParams())
 	if err != nil || len(hits) != 2 || hits[0].Name != "docs/generated/many.md" {
 		t.Errorf("path/limit: %+v %v", hits, err)
 	}
-	if hits, _ := r.Search(ctx, "w", "docs/", MatchQuery("zebra"), 10, DefaultSearchParams()); len(hits) != 0 {
+	if hits, _ := r.Search(ctx, "w", "docs/", []string{"zebra"}, 10, DefaultSearchParams()); len(hits) != 0 {
 		t.Errorf("zebra: %+v", hits)
 	}
-	if hits, _ := r.Search(ctx, "w", "docs/", "", 10, DefaultSearchParams()); len(hits) != 0 {
+	if hits, _ := r.Search(ctx, "w", "docs/", []string{"", " ?! "}, 10, DefaultSearchParams()); len(hits) != 0 {
 		t.Errorf("leer: %+v", hits)
 	}
 }

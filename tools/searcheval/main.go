@@ -24,6 +24,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"runtime/pprof"
 	"sort"
 	"strings"
 
@@ -137,10 +138,19 @@ func main() {
 	sweepPath := flag.String("sweep", "", "Koordinatensuche: JSON-Liste [{\"param\": name, \"values\": [...]}], nur mit -split dev")
 	rounds := flag.Int("sweep-rounds", 2, "Runden der Koordinatensuche")
 	limit := flag.Int("limit", 10, "Treffer je Anfrage")
+	cpuProfile := flag.String("cpuprofile", "", "CPU-Profil in diese Datei schreiben")
 	flag.Parse()
+	if *cpuProfile != "" {
+		f, err := os.Create(*cpuProfile)
+		if err == nil {
+			_ = pprof.StartCPUProfile(f)
+			defer pprof.StopCPUProfile()
+		}
+	}
 	if err := run(*goldPath, *goldCollection, *goldName, *dbPath, *paramsPath, *baselinePath, *out, *sweepPath, *rounds,
 		config{collection: *collection, prefix: *path, limit: *limit, split: *split}); err != nil {
 		fmt.Fprintln(os.Stderr, "searcheval:", err)
+		pprof.StopCPUProfile()
 		os.Exit(1)
 	}
 }
@@ -278,7 +288,7 @@ type evaluator struct {
 
 // search geht denselben Weg wie das Werkzeug search.
 func (e evaluator) search(ctx context.Context, queries []string, p replica.SearchParams) ([]replica.Hit, error) {
-	return e.r.Search(ctx, e.cfg.collection, e.cfg.prefix, replica.MatchQuery(queries[0]), e.cfg.limit, p)
+	return e.r.Search(ctx, e.cfg.collection, e.cfg.prefix, queries, e.cfg.limit, p)
 }
 
 // evaluate misst alle Fälle des gewählten Splits in allen Varianten.
