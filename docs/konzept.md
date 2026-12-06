@@ -3062,6 +3062,19 @@ sie auf den allgemeinen aufsetzen oder in k-playbook bleiben:
    Suche führt ihre Listen schon per gewichteter Reciprocal Rank Fusion zusammen
    (`internal/fusion`); eine semantische Liste kommt dort dazu. Gemessen wird mit `make
    searcheval` an einem Goldset ([`indizierung.md`](indizierung.md), „Suche messen“).
+   **Entschieden am 2026-12-06 (Task 048): vorerst nicht bauen.** Offline-Vergleich am Goldset
+   mit drei kleinen mehrsprachigen Modellen (granite-embedding 97m und 311m, harrier 270m,
+   lokal über `/v1/embeddings`), die Vektorliste in derselben RRF wie der Volltext. Maßstab war
+   der Weg, den Agenten gehen (englische Formulierung zuerst): „lohnt“ ab +0,10 Hit@5. Ergebnis:
+   Jedes Gewicht der Vektorliste, das Ränge ändert, verdrängt auf dem Dev-Split zuerst richtige
+   Treffer; das gewählte (0,1) ändert nichts, Gewinn 0,00 auf Test und allen Fällen. Vektoren
+   allein sind schwächer als der Volltext, treffen aber den richtigen Abschnitt, wo der
+   Volltext nur das richtige Dokument findet — das ist der Ansatz für einen späteren Versuch,
+   zusammen mit einem größeren Goldset. Messbericht in der Collection unter
+   `results/2026-12-06-rag-offline/`. Geblieben ist der Einstieg: `replica.Search` nimmt
+   weitere Listen in dieselbe Fusion (Standard keine). Ein Embedding-Dienst (TEI) braucht auf
+   zwei Kernen rund 15 ms je kurzer Anfrage und 1 GB Speicher, wenn `--max-batch-tokens` klein
+   bleibt.
 
 ## Offene Punkte
 

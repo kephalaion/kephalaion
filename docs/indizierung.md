@@ -476,7 +476,7 @@ als „im Rauschen“.
 | Navigation (was liegt wo) | eine `README.md` über alles aus `/k-docs-index` | `index.md` je Verzeichnis (OKF) | Kephalaion |
 | Stichwort A–Z, Frage → Datei | Teil der `README.md` | entfällt | — |
 | Facetten `type`, `tags`, `status` | im Frontmatter, ungenutzt | entfallen (2026-11-09) | — |
-| Semantisch | nicht gebaut | Stufe 5, zurückgestellt | Kephalaion |
+| Semantisch | nicht gebaut; am Goldset gemessen ohne Gewinn (Task 048, 2026-12-06) | Stufe 5, zurückgestellt | Kephalaion |
 
 ## Was OKF festlegt
 

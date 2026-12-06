@@ -1,6 +1,6 @@
 # Fortschritt
 
-Stand: 2026-12-06 (Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 angelegt; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
+Stand: 2026-12-06 (Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
 Gewichte je Spalte, `queries`, Text der besten Abschnitte — Etappen 1–6 ausgeführt, Abnahme am
 Goldset erfüllt, mit `make dev-install` am Node; Rang und Text in einer neuen Sitzung sind
 Nacharbeit des Nutzers; 2026-11-26: Task 045 VS Code: der Baum zeigt ohne Einstellung nur die Collection des
@@ -471,6 +471,18 @@ ist Nacharbeit des Nutzers)
     v0.4.0 am 2026-11-10, der k-playbook-Sitzung gemeldet.
 
 ## In Arbeit
+
+- **Task 048 (`048-rag-offline-vergleich`) — RAG Stufe 1: Vektoren gegen die lokale Suche**
+  (2026-12-06, Etappen 1–5 ausgeführt; `docs/konzept.md`, Stufe 5; `docs/indizierung.md`,
+  „Suche messen“):
+  - Einstieg in `replica.Search` für weitere `fusion.List`s (Standard keine, verhaltensneutral
+    gemessen); `tools/searcheval` mit Vektorliste über `/v1/embeddings`, Gruppe „englischer
+    Weg“, `make searcheval-test`, `SEARCHEVAL_KEEP=1`;
+  - granite-97m, granite-311m und harrier-270m auf dem Dev-Split gewählt und einmal auf Test
+    bestätigt: kein Gewinn (0,00), Entscheidung „vorerst nicht bauen“; Azure nicht gemessen
+    (kein Zugang); Messbericht unter `keph:/results/2026-12-06-rag-offline/README.md`;
+  - offen: größeres Goldset (der Dev-Split enthält keinen Fehlschlag des englischen Wegs außer
+    Fragen ohne Antwort); Abschnittswahl im Dokument als eigener Versuch.
 
 - **Task 047 (`047-suchfeld-keywords`) — Suchfeld `keywords` im Kopf** (2026-12-05, Etappen
   1–3 ausgeführt, Etappe 4 entfällt; `docs/indizierung.md`, „Entschieden am 2026-12-05“):
