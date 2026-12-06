@@ -465,6 +465,14 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   ersten Rang je Weg; `-code-pool` schreibt die Top 10 aller Wege als Kandidaten je Fall für das
   Vorlabel, `-code-params` die freien Parameter (Suche für B, Gewicht und Tiefe der Vektorliste,
   Gewichte, Tiefe und k der RRF von A mit C).
+- **Varianten der Doku und Zuordnungen (Task 049):** `-code-doc-variant <verzeichnis>` (nur unter
+  `/tmp`) kopiert die Replica nach `<verzeichnis>.db`, ersetzt dort die gleichnamigen Dokumente
+  unter `-path` durch die Markdown-Dateien des Verzeichnisses (neue Namen kommen hinzu) und baut den
+  Index neu wie der Node (Fassung in `db_info` zurück, `EnsureIndex`); so misst A eine geänderte
+  Doku mit der Statistik der ganzen Kopie. Die unveränderte Doku, so eingespielt, ergibt dieselben
+  Top 10 (Neutralität). Ein Code-Stück der Art `mapped` mit `targets` (Datei plus Symbol) ist eine
+  **mapped chunk**: Es kommt wie jedes Stück in B und C, ist aber nie selbst Gold, sondern trifft wie
+  ein Verweis der Doku die Datei bzw. das Symbol seiner Ziele; ohne Ziele trifft es nichts.
 
 Regeln der Optimierschleife:
 

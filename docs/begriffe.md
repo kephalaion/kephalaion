@@ -762,6 +762,10 @@ Ausführlich: [`konzept.md`](konzept.md).
   Methode oder Klasse (ohne ihre Methoden, mit Docstring und Attributen) oder der Modulkopf (ohne
   Imports, mit Docstring und Konstanten), mit Pfad, Symbolpfad und Zeilen. Zerlegt von
   `tools/searcheval/codechunks.py`; bisher nur im **searcheval**, Kephalaion indiziert keinen Code.
+- **mapped chunk** (Stück aus einer Zuordnung) — **code chunk** der Art `mapped` im
+  **searcheval** (Task 049): Text aus einer Zuordnung, etwa Begriffe der Oberfläche, mit den
+  Code-Stellen (`targets`, Datei plus Symbol), auf die er zeigt. Nie selbst Gold; trifft wie ein
+  Verweis der Doku über seine Ziele.
 - **list** — Werkzeug des Nodes: Inhalt eines Verzeichnisses aus der Replica, ohne Löschmarken
   und `SYSTEM:`-Namen; ohne `collection` die lesbaren Collections. Sortiert nach `name`,
   `created` oder `updated`, geblättert mit `limit` und `cursor`, gefiltert mit `mask`.

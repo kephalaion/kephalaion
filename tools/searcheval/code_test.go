@@ -151,6 +151,64 @@ func TestWriteDocsReindex(t *testing.T) {
 	}
 }
 
+// applyDocVariant ersetzt die Doku in einer Kopie; die Quelle bleibt.
+func TestApplyDocVariant(t *testing.T) {
+	ctx := context.Background()
+	tmp, err := os.MkdirTemp("/tmp", "searcheval-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(tmp) })
+	src := filepath.Join(tmp, "r.db")
+	r, err := replica.Create(ctx, src, "h", "e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	if err := writeDocs(ctx, src, "doku", map[string]string{"docs/code/a.md": "# A\n\nAprikose\n",
+		"docs/code/b.md": "# B\n\nQuitte\n"}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(tmp, "v1")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for n, c := range map[string]string{"a.md": "# A\n\nBirne\n", "g.md": "# G\n\nGlossar Birne\n", "x.txt": "Birne"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte(c), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dst, err := applyDocVariant(ctx, src, "doku", "docs/code/", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dst != dir+".db" {
+		t.Errorf("Kopie: %s", dst)
+	}
+	count := func(path, q string) int {
+		r, err := replica.Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		hits, err := r.Search(ctx, "doku", "docs/", []string{q}, 5, replica.DefaultSearchParams())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(hits)
+	}
+	if count(src, "Birne") != 0 || count(src, "Aprikose") != 1 {
+		t.Error("Quelle verändert")
+	}
+	if count(dst, "Birne") != 2 || count(dst, "Aprikose") != 0 || count(dst, "Quitte") != 1 {
+		t.Error("Variante nicht eingespielt")
+	}
+	if _, err := applyDocVariant(ctx, src, "doku", "docs/code/", "/var/lib/v1"); err == nil ||
+		!strings.Contains(err.Error(), "nur unter /tmp") {
+		t.Errorf("Verzeichnis außerhalb von /tmp: %v", err)
+	}
+}
+
 func TestNamesAndRefs(t *testing.T) {
 	text := "See `shop/kasse.py:8` and `shop/lager.py:4-6`; not `oldshop/kasse.py` alone."
 	var got []string
@@ -207,6 +265,19 @@ func TestJudgeScore(t *testing.T) {
 	other := codeCase{ID: "k2", Gold: []codeGold{{Path: "shop/lager.py", Symbol: "buche_eingang"}}}
 	if f, s := j.coverage(other); f || s {
 		t.Errorf("Abdeckung ohne Nennung: %v %v", f, s)
+	}
+	// Ein Stück aus einer Zuordnung trifft über seine Ziele, nie selbst.
+	j.chunks["ui:1"] = codeChunk{ID: "ui:1", Path: "templates/kasse.html", Symbol: "ui:1", Kind: mappedKind,
+		Targets: []codeGold{{Path: "shop/kasse.py", Symbol: "Kasse.bonSumme"}}}
+	j.chunks["ui:2"] = codeChunk{ID: "ui:2", Path: "shop/kasse.py", Symbol: "Kasse.bonSumme", Kind: mappedKind}
+	if f, s, _ := j.hit(codeItem("ui:1"), c.Gold[0]); !f || !s {
+		t.Errorf("Zuordnung mit Ziel: %v %v", f, s)
+	}
+	if f, s, _ := j.hit(codeItem("ui:2"), c.Gold[0]); f || s {
+		t.Errorf("Zuordnung ohne Ziel: %v %v", f, s)
+	}
+	if f, s, _ := j.hit(codeItem("ui:1"), codeGold{Path: "shop/kasse.py", Symbol: "Kasse"}); !f || s {
+		t.Errorf("Zuordnung, andere Stelle derselben Datei: %v %v", f, s)
 	}
 	a := aggregateCode([]codeResult{r, {Way: wayB, Group: "inhalt", FirstSymbol: 1, FirstFile: 1}})
 	if x := a["B/symbol/alle"]; x.n != 2 || x.h1 != 1 || x.h5 != 2 || x.mrr != 1+1.0/3 {

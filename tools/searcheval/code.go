@@ -34,6 +34,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -56,7 +57,15 @@ type codeChunk struct {
 	Text      string   `json:"text"`
 	Idents    []string `json:"idents"`
 	Truncated bool     `json:"truncated"`
+	// Targets sind bei einem Stück aus einer Zuordnung (etwa Begriffe der
+	// Oberfläche → Code) die Code-Stellen, auf die es zeigt. Ein solches
+	// Stück ist nie selbst Gold: Es trifft wie ein Verweis der Doku die
+	// Datei bzw. das Symbol seiner Ziele; ohne Ziele trifft es nichts.
+	Targets []codeGold `json:"targets,omitempty"`
 }
+
+// mappedKind ist die Art eines Stücks aus einer Zuordnung (Targets).
+const mappedKind = "mapped"
 
 // moduleSymbol ist das Symbol des Modulkopfs.
 const moduleSymbol = "<module>"
@@ -119,10 +128,13 @@ func defaultCodeParams() codeParams {
 // codeConfig sind die Angaben der Messung über Code.
 type codeConfig struct {
 	chunks, gold, codeDB, repo, rev, chunker, params, pool, out string
-	db, collection, prefix, split                               string
-	limit                                                       int
-	embed                                                       embedConfig
-	embedTiming                                                 bool
+	// docVariant ist ein Verzeichnis mit Dokumenten, die in einer Kopie
+	// von db die gleichnamigen unter prefix ersetzen (Varianten der Doku).
+	docVariant                    string
+	db, collection, prefix, split string
+	limit                         int
+	embed                         embedConfig
+	embedTiming                   bool
 }
 
 // readJSONL liest eine JSONL-Datei Zeile für Zeile in fn.
@@ -289,6 +301,64 @@ func writeDocs(ctx context.Context, path, collection string, docs map[string]str
 	}
 	defer r.Close()
 	return r.EnsureIndex(ctx)
+}
+
+// applyDocVariant kopiert die Replica db nach <dir>.db und ersetzt dort die
+// Dokumente unter prefix durch die Markdown-Dateien aus dir (gleicher Name
+// ersetzt, neuer Name kommt hinzu), dann baut sie den Index wie der Node neu
+// (writeDocs). So misst A eine Variante der Doku mit der Statistik der ganzen
+// Kopie, ohne Binary und Hub. Liefert den Pfad der Kopie.
+func applyDocVariant(ctx context.Context, db, collection, prefix, dir string) (string, error) {
+	dir = filepath.Clean(dir)
+	if !strings.HasPrefix(dir, "/tmp/") {
+		return "", fmt.Errorf("-code-doc-variant %s: nur unter /tmp", dir)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	docs := map[string]string{}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return "", err
+		}
+		docs[strings.TrimSuffix(prefix, "/")+"/"+e.Name()] = string(b)
+	}
+	if len(docs) == 0 {
+		return "", fmt.Errorf("-code-doc-variant %s: keine Markdown-Dateien", dir)
+	}
+	dst := dir + ".db"
+	if err := replica.Remove(dst); err != nil {
+		return "", err
+	}
+	if err := copyFile(db, dst); err != nil {
+		return "", err
+	}
+	if err := writeDocs(ctx, dst, collection, docs); err != nil {
+		return "", err
+	}
+	return dst, nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 // codeIndex ist die Replica von B mit der Zuordnung zwischen Schlüsseln und
@@ -570,6 +640,13 @@ func (j judge) hit(it item, g codeGold) (file, symbol, keyPlaces bool) {
 		if !ok {
 			return false, false, false
 		}
+		if c.Kind == mappedKind {
+			for _, t := range c.Targets {
+				file = file || t.Path == g.Path
+				symbol = symbol || t.id() == g.id()
+			}
+			return file, symbol, false
+		}
 		return c.Path == g.Path, c.ID == g.id(), false
 	case strings.HasPrefix(it, "doc:"):
 		s := j.doc.sections[strings.TrimPrefix(it, "doc:")]
@@ -757,6 +834,11 @@ func runCode(cfg codeConfig) error {
 		}
 		if err := strictUnmarshal(b, &p); err != nil {
 			return fmt.Errorf("-code-params: %w", err)
+		}
+	}
+	if cfg.docVariant != "" {
+		if cfg.db, err = applyDocVariant(ctx, cfg.db, cfg.collection, cfg.prefix, cfg.docVariant); err != nil {
+			return err
 		}
 	}
 	docR, err := replica.Open(ctx, cfg.db)

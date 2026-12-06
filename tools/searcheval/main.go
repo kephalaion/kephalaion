@@ -196,6 +196,8 @@ func main() {
 	flag.StringVar(&cc.rev, "code-rev", "", "gemessener Stand des Codes (Commit der Stücke)")
 	flag.StringVar(&cc.chunker, "chunker", "tools/searcheval/codechunks.py", "Pfad zu codechunks.py")
 	flag.StringVar(&cc.params, "code-params", "", "JSON mit den freien Parametern der Messung über Code")
+	flag.StringVar(&cc.docVariant, "code-doc-variant", "",
+		"Dokumente, die in einer Kopie der Replica (<verzeichnis>.db) die Code-Doku ersetzen (nur unter /tmp)")
 	flag.StringVar(&cc.pool, "code-pool", "", "Kandidaten je Fall aus den Top-Listen aller Wege als JSONL schreiben")
 	flag.Parse()
 	if cc.chunks != "" {
