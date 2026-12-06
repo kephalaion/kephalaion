@@ -113,6 +113,20 @@ class ChunkTest(unittest.TestCase):
         with self.assertRaises(SyntaxError):
             codechunks.chunk_source("kaputt.py", "def (:\n")
 
+    def test_same_symbol_twice_gets_unique_id(self):
+        src = ("class Kanne:\n"
+               "    @property\n"
+               "    def farbe(self):\n"
+               "        return self._f\n"
+               "\n"
+               "    @farbe.setter\n"
+               "    def farbe(self, f):\n"
+               "        self._f = f\n")
+        chunks = codechunks.chunk_source("k.py", src)
+        self.assertEqual([c["id"] for c in chunks], ["k.py::Kanne", "k.py::Kanne.farbe", "k.py::Kanne.farbe#2"])
+        self.assertEqual([c["symbol"] for c in chunks], ["Kanne", "Kanne.farbe", "Kanne.farbe"])
+        self.assertEqual([c["start"] for c in chunks[1:]], [2, 6])
+
     def test_excluded(self):
         ex = codechunks.DEFAULT_EXCLUDES
         for p in ["app/migrations/0001_x.py", "tests/a.py", "app/tests/b.py", "app/test_c.py", "conftest.py",
@@ -134,6 +148,7 @@ class GitTest(unittest.TestCase):
         self.git("init", "-q")
         self.git("config", "user.email", "t@example.invalid")
         self.git("config", "user.name", "t")
+        self.git("config", "core.quotepath", "true")  # Git-Standard, auch bei anderer globaler Einstellung
         os.makedirs(os.path.join(self.repo, "lager", "tests"))
         with open(os.path.join(self.repo, "lager", "kanne.py"), "w") as f:
             f.write("def a():\n    return 1\n")
@@ -141,6 +156,10 @@ class GitTest(unittest.TestCase):
             f.write("def test_a():\n    pass\n")
         with open(os.path.join(self.repo, "kaputt.py"), "w") as f:
             f.write("def (:\n")
+        # Ein Pfad mit Nicht-ASCII-Zeichen: git ls-tree ohne -z setzt ihn in
+        # Anführungszeichen.
+        with open(os.path.join(self.repo, "lager", "größe.py"), "w", encoding="utf-8") as f:
+            f.write("def g():\n    return 2\n")
         self.git("add", ".")
         self.git("commit", "-qm", "eins")
         self.first = subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD"], check=True,
@@ -161,12 +180,13 @@ class GitTest(unittest.TestCase):
         stats = os.path.join(self.repo, "stats.json")
         out = self.run_tool("chunk", "--repo", self.repo, "--stats", stats).stdout.decode()
         chunks = [json.loads(x) for x in out.splitlines()]
-        self.assertEqual([c["id"] for c in chunks], ["lager/kanne.py::<module>", "lager/kanne.py::a"])
+        self.assertEqual(sorted(c["id"] for c in chunks),
+                         ["lager/größe.py::g", "lager/kanne.py::<module>", "lager/kanne.py::a"])
         with open(stats) as f:
             s = json.load(f)
-        self.assertEqual((s["files_py"], s["files_excluded"], s["files_chunked"]), (3, 1, 1))
+        self.assertEqual((s["files_py"], s["files_excluded"], s["files_chunked"]), (4, 1, 2))
         self.assertEqual(s["parse_failures"], [{"path": "kaputt.py", "error": "SyntaxError"}])
-        self.assertEqual(s["chunks"], 2)
+        self.assertEqual(s["chunks"], 3)
 
     def test_locate_old_rev(self):
         refs = "\n".join(json.dumps(r) for r in [

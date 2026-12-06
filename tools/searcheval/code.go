@@ -157,13 +157,20 @@ func readJSONL(path string, fn func([]byte) error) error {
 	return sc.Err()
 }
 
+// loadChunks liest die Stücke; eine id darf nur einmal vorkommen, sonst
+// behielte byID nur das letzte Stück und B und C führten es doppelt.
 func loadChunks(path string) ([]codeChunk, error) {
 	var out []codeChunk
+	seen := map[string]bool{}
 	err := readJSONL(path, func(b []byte) error {
 		var c codeChunk
 		if err := json.Unmarshal(b, &c); err != nil {
 			return err
 		}
+		if seen[c.ID] {
+			return fmt.Errorf("Stück-id %q doppelt", c.ID)
+		}
+		seen[c.ID] = true
 		out = append(out, c)
 		return nil
 	})
@@ -474,9 +481,11 @@ func loadCodeDoc(ctx context.Context, r *replica.Replica, collection, prefix str
 // Dokument der letzte Commit vor generated (sonst rev), dort das umschließende
 // Symbol (codechunks.py locate), dann dasselbe Symbol in chunks.
 func (cd *codeDoc) resolveRefs(ctx context.Context, repo, rev, chunker string, chunks []codeChunk) error {
+	// Bekannt ist ein Symbol über Pfad und Symbolpfad, nicht über die id:
+	// Gleichnamige Definitionen einer Datei tragen eine Nummer in der id.
 	known := map[string]bool{}
 	for _, c := range chunks {
-		known[c.ID] = true
+		known[codeGold{Path: c.Path, Symbol: c.Symbol}.id()] = true
 	}
 	revOf := map[string]string{}
 	for doc, at := range cd.generated {
@@ -647,7 +656,7 @@ func (j judge) hit(it item, g codeGold) (file, symbol, keyPlaces bool) {
 			}
 			return file, symbol, false
 		}
-		return c.Path == g.Path, c.ID == g.id(), false
+		return c.Path == g.Path, c.Path == g.Path && c.Symbol == g.Symbol, false
 	case strings.HasPrefix(it, "doc:"):
 		s := j.doc.sections[strings.TrimPrefix(it, "doc:")]
 		if s == nil {

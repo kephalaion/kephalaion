@@ -279,9 +279,33 @@ func TestJudgeScore(t *testing.T) {
 	if f, s, _ := j.hit(codeItem("ui:1"), codeGold{Path: "shop/kasse.py", Symbol: "Kasse"}); !f || s {
 		t.Errorf("Zuordnung, andere Stelle derselben Datei: %v %v", f, s)
 	}
+	// Die zweite gleichnamige Definition (id mit #2) trifft dasselbe Symbol.
+	j.chunks["shop/kasse.py::Kasse.bonSumme#2"] = codeChunk{ID: "shop/kasse.py::Kasse.bonSumme#2",
+		Path: "shop/kasse.py", Symbol: "Kasse.bonSumme", Kind: "method"}
+	if f, s, _ := j.hit(codeItem("shop/kasse.py::Kasse.bonSumme#2"), c.Gold[0]); !f || !s {
+		t.Errorf("gleichnamige Definition: %v %v", f, s)
+	}
 	a := aggregateCode([]codeResult{r, {Way: wayB, Group: "inhalt", FirstSymbol: 1, FirstFile: 1}})
 	if x := a["B/symbol/alle"]; x.n != 2 || x.h1 != 1 || x.h5 != 2 || x.mrr != 1+1.0/3 {
 		t.Errorf("Zusammenfassung: %+v", x)
+	}
+}
+
+// loadChunks lehnt eine doppelte id ab, statt ein Stück still zu verlieren.
+func TestLoadChunksDuplicateID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "chunks.jsonl")
+	line := `{"id":"a.py::f","path":"a.py","symbol":"f"}` + "\n"
+	if err := os.WriteFile(path, []byte(line+`{"id":"a.py::f#2","path":"a.py","symbol":"f"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := loadChunks(path); err != nil || len(got) != 2 {
+		t.Fatalf("eindeutige ids: %v %v", got, err)
+	}
+	if err := os.WriteFile(path, []byte(line+line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadChunks(path); err == nil || !strings.Contains(err.Error(), "doppelt") {
+		t.Errorf("doppelte id: %v", err)
 	}
 }
 

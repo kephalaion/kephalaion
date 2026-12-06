@@ -440,7 +440,9 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
 - **Code-Stücke (Task 049):** `tools/searcheval/codechunks.py` (Python 3, nur Standardbibliothek,
   `ast`) zerlegt die `.py`-Dateien eines Git-Repos auf einem festen Stand in **code chunk**s und
   schreibt sie als JSONL (id, Pfad, Symbolpfad, Zeilen von–bis, Art, Text für die Vektoren,
-  Bezeichner); `chunk --repo <dir> --rev <stand>`, Tests und Migrationen fallen weg (`--exclude`),
+  Bezeichner); die id ist `pfad::symbolpfad`, gleichnamige Definitionen einer Datei (etwa Getter
+  und Setter einer Property) bekommen ab der zweiten `#2`, `#3` … angehängt, das Messprogramm lehnt
+  eine doppelte id ab und wertet Treffer über Pfad und Symbolpfad; `chunk --repo <dir> --rev <stand>`, Tests und Migrationen fallen weg (`--exclude`),
   `--max-chars` kürzt und zählt, was über dem Kontextfenster liegt, `--stats` hält Fassung von
   Python, Dateien, nicht lesbare Dateien und Größen fest. `locate` bildet Verweise `datei:zeile` auf
   einem älteren Stand auf das umschließende Stück ab. Er liest nur aus Git-Objekten, nie aus dem

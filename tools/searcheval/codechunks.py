@@ -5,7 +5,10 @@
 Ein Code-Stück ist eine Funktion, eine Methode oder eine Klasse (die Klasse
 ohne ihre Methoden, mit Docstring und Attributen); der Modulkopf (ohne
 Imports, mit Docstring und Konstanten) ist ein eigenes Stück. Verschachtelte
-Funktionen gehören zu ihrer Funktion. Das Messprogramm (main.go, code.go)
+Funktionen gehören zu ihrer Funktion. Die id ist pfad::symbol; tragen
+mehrere Definitionen einer Datei denselben Symbolpfad (etwa Getter und Setter
+einer Property), bekommt die zweite und jede weitere ein #2, #3 … dahinter,
+damit die id eindeutig bleibt. Das Messprogramm (main.go, code.go)
 liest die Ausgabe als JSONL.
 
 Nur Python 3 mit Standardbibliothek (ast). Zwei Befehle:
@@ -34,7 +37,7 @@ import subprocess
 import sys
 
 # Die Fassung der Zerlegung: steigt, wenn sich Stücke oder Text ändern.
-VERSION = 1
+VERSION = 2
 
 DEFAULT_EXCLUDES = [
     "*/migrations/*",
@@ -60,8 +63,10 @@ def git(repo, *args, data=None):
 
 
 def list_files(repo, rev):
-    out = git(repo, "ls-tree", "-r", "--name-only", rev).decode("utf-8")
-    return [p for p in out.splitlines() if p.endswith(".py")]
+    # -z: ohne gibt Git Pfade mit Nicht-ASCII-Zeichen in Anführungszeichen
+    # und mit Escapes aus (core.quotepath), dann endet keiner auf .py.
+    out = git(repo, "ls-tree", "-r", "-z", "--name-only", rev).decode("utf-8")
+    return [p for p in out.split("\0") if p.endswith(".py")]
 
 
 def excluded(path, patterns):
@@ -236,6 +241,11 @@ def chunk_source(path, source, max_chars=0):
                          type_ignores=[])
         emit(MODULE, "module", 1, n, head, mod)
         out.insert(module_out, out.pop())
+    seen = {}
+    for c in out:
+        n = seen[c["id"]] = seen.get(c["id"], 0) + 1
+        if n > 1:
+            c["id"] += f"#{n}"
     return out
 
 
