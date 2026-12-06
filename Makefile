@@ -179,10 +179,13 @@ searcheval: ## Misst die Suche am Goldset gegen eine Kopie der Replica (SEARCHEV
 	  -gold-collection "$(GOLD_COLLECTION)" -gold-name "$(GOLD_NAME)" $(SEARCHEVAL_ARGS)
 
 # Die Tests des Messprogramms laufen ohne Embedding-Dienst und ohne Goldset,
-# hinter demselben Build-Tag; make check sieht sie nicht.
-searcheval-test: ## Tests des Messprogramms (Build-Tag searcheval)
+# hinter demselben Build-Tag; make check sieht sie nicht. Der Zerleger für
+# Python-Quelltext (codechunks.py, Task 049) ist Python 3 mit
+# Standardbibliothek, sein Test unittest.
+searcheval-test: ## Tests des Messprogramms (Build-Tag searcheval, Zerleger mit python3)
 	go vet -tags searcheval ./tools/searcheval
 	go test -tags searcheval ./tools/searcheval
+	python3 -B -m unittest discover -s tools/searcheval -p '*_test.py'
 
 # Der Race-Detector braucht cgo und damit einen C-Compiler; das Binary selbst
 # baut weiter ohne.

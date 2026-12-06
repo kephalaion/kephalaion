@@ -435,7 +435,17 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   nur auf `127.0.0.1`, Modelle unter `/tmp/kephalaion-searcheval/`, etwa
   `docker run -d -p 127.0.0.1:18080:80 -v /tmp/kephalaion-searcheval/models:/data
   ghcr.io/huggingface/text-embeddings-inference:cpu-1.10 --model-id <modell> --max-batch-tokens 8192`.
-  Abschnittstexte gehen nur an diesen lokalen Dienst. Kein Python und kein cgo im Repo.
+  Abschnittstexte gehen nur an diesen lokalen Dienst. Kein cgo im Repo; Python nur im Zerleger
+  für Quelltext (nächster Punkt).
+- **Code-Stücke (Task 049):** `tools/searcheval/codechunks.py` (Python 3, nur Standardbibliothek,
+  `ast`) zerlegt die `.py`-Dateien eines Git-Repos auf einem festen Stand in **code chunk**s und
+  schreibt sie als JSONL (id, Pfad, Symbolpfad, Zeilen von–bis, Art, Text für die Vektoren,
+  Bezeichner); `chunk --repo <dir> --rev <stand>`, Tests und Migrationen fallen weg (`--exclude`),
+  `--max-chars` kürzt und zählt, was über dem Kontextfenster liegt, `--stats` hält Fassung von
+  Python, Dateien, nicht lesbare Dateien und Größen fest. `locate` bildet Verweise `datei:zeile` auf
+  einem älteren Stand auf das umschließende Stück ab. Er liest nur aus Git-Objekten, nie aus dem
+  Arbeitsbaum; Ausgabe nur unter `/tmp/kephalaion-searcheval/`. Sein Test läuft mit
+  `make searcheval-test`.
 
 Regeln der Optimierschleife:
 

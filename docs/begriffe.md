@@ -758,6 +758,10 @@ Ausführlich: [`konzept.md`](konzept.md).
 - **englischer Weg** — Gruppe des **searcheval**: Fälle englisch im Wortlaut und deutsche Fälle mit
   englischer Agentenanfrage zuerst (`multi`), der Weg, den Agenten mit **search** gehen; Maßstab
   von Task 048.
+- **code chunk** (Code-Stück) — Einheit der Messung über Quelltext (Task 049): eine Funktion,
+  Methode oder Klasse (ohne ihre Methoden, mit Docstring und Attributen) oder der Modulkopf (ohne
+  Imports, mit Docstring und Konstanten), mit Pfad, Symbolpfad und Zeilen. Zerlegt von
+  `tools/searcheval/codechunks.py`; bisher nur im **searcheval**, Kephalaion indiziert keinen Code.
 - **list** — Werkzeug des Nodes: Inhalt eines Verzeichnisses aus der Replica, ohne Löschmarken
   und `SYSTEM:`-Namen; ohne `collection` die lesbaren Collections. Sortiert nach `name`,
   `created` oder `updated`, geblättert mit `limit` und `cursor`, gefiltert mit `mask`.
