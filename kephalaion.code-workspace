@@ -2,22 +2,6 @@
 	"folders": [
 		{
 			"path": "."
-		},
-		{
-			"name": "Keph vm:omni",
-			"uri": "keph://vm/omni"
-		},
-		{
-			"name": "Keph vm:test",
-			"uri": "keph://vm/test"
-		},
-		{
-			"name": "Keph vm:k-playbook",
-			"uri": "keph://vm/k-playbook"
-		},
-		{
-			"name": "Keph vm:kephalaion-dev",
-			"uri": "keph://vm/kephalaion-dev"
 		}
 	],
 	"settings": {
@@ -27,6 +11,9 @@
 			"titleBar.activeForeground": "#ffffff",
 			"statusBar.background": "#004d40"
 		},
-		"terminal.integrated.cwd": "${workspaceFolder:kephalaion}"
+		"terminal.integrated.cwd": "${workspaceFolder:kephalaion}",
+		"kephalaion.collections": [
+			"vm:kephalaion-dev"
+		]
 	}
 }
