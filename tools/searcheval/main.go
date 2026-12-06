@@ -188,7 +188,25 @@ func main() {
 	flag.IntVar(&ec.batch, "embed-batch", 16, "Texte je Anfrage an den Embedding-Dienst")
 	flag.StringVar(&ec.cache, "vectors-cache", "", "Datei für die Vektoren je Modell und Fassung der Zerlegung (nur unter /tmp)")
 	embedTiming := flag.Bool("embed-timing", false, "Zeiten messen: Formulierung einzeln einbetten, Kosinussuche")
+	var cc codeConfig
+	flag.StringVar(&cc.chunks, "code-chunks", "", "Messung über Code: Code-Stücke (JSONL aus codechunks.py chunk)")
+	flag.StringVar(&cc.gold, "code-gold", "", "Goldset über Code (JSONL)")
+	flag.StringVar(&cc.codeDB, "code-db", "", "Replica für den Volltext über die Stücke (Weg B), wird neu angelegt (nur unter /tmp)")
+	flag.StringVar(&cc.repo, "code-repo", "", "Git-Repo des Codes, für die Abbildung der Verweise der Code-Doku")
+	flag.StringVar(&cc.rev, "code-rev", "", "gemessener Stand des Codes (Commit der Stücke)")
+	flag.StringVar(&cc.chunker, "chunker", "tools/searcheval/codechunks.py", "Pfad zu codechunks.py")
+	flag.StringVar(&cc.params, "code-params", "", "JSON mit den freien Parametern der Messung über Code")
+	flag.StringVar(&cc.pool, "code-pool", "", "Kandidaten je Fall aus den Top-Listen aller Wege als JSONL schreiben")
 	flag.Parse()
+	if cc.chunks != "" {
+		cc.db, cc.collection, cc.prefix, cc.split, cc.limit, cc.out = *dbPath, *collection, *path, *split, *limit, *out
+		cc.embed, cc.embedTiming = ec, *embedTiming
+		if err := runCode(cc); err != nil {
+			fmt.Fprintln(os.Stderr, "searcheval:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *cpuProfile != "" {
 		f, err := os.Create(*cpuProfile)
 		if err == nil {

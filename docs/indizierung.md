@@ -446,6 +446,25 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   einem älteren Stand auf das umschließende Stück ab. Er liest nur aus Git-Objekten, nie aus dem
   Arbeitsbaum; Ausgabe nur unter `/tmp/kephalaion-searcheval/`. Sein Test läuft mit
   `make searcheval-test`.
+- **Messung über Code (Task 049):** Mit `-code-chunks <jsonl>` misst das Messprogramm Fragen zum
+  Code an einem eigenen Goldset (`-code-gold`, JSONL: id, Gruppe `inhalt`/`bezeichner`/
+  `oberflaeche`, Herkunft, Frage, Gold als Datei plus Symbol, wahlweise `split`; sonst je Gruppe
+  und Herkunft geschichtet, 60 % dev). Vier Wege: A `search` über die Code-Doku der Collection
+  (`-collection`, `-path`), B derselbe Volltext über die Stücke — je Stück ein Dokument in einer
+  eigenen Replica (`-code-db`, wird neu angelegt), der Pfad als Titel, der Symbolpfad als Überschrift,
+  Code im Zaun —, C Vektoren über die Stücke (`-embed-url` wie oben), D die Fusion von B mit C über
+  den Einstieg von `replica.Search` und von A mit C als RRF nur im Messprogramm (nicht wie ein
+  künftiger Betrieb). Ein Abschnitt der Doku trifft die Datei, wenn sein eigener Text ihren Pfad
+  nennt, und das Symbol, wenn ein Verweis `datei:zeile` darin im Symbol liegt oder er Datei und
+  Symbol ausdrücklich nennt; Treffer nur über den Sammelabschnitt „Key places in the code“ zählt
+  die Ausgabe gesondert. Die Verweise bildet `codechunks.py locate` auf dem Stand ab, der zu
+  `generated` der Doku galt (`-code-repo`, letzter Commit davor), und überträgt das Symbol über
+  seinen Symbolpfad auf den gemessenen Stand (`-code-rev`); die Raten der nicht abbildbaren
+  Verweise stehen in der Ausgabe. Ausgabe je Weg, Ebene (Datei, Symbol) und Gruppe Hit@1/3/5, MRR,
+  Recall@5, die Abdeckung (Gold irgendwo in der Doku genannt, Obergrenze von A) und je Fall den
+  ersten Rang je Weg; `-code-pool` schreibt die Top 10 aller Wege als Kandidaten je Fall für das
+  Vorlabel, `-code-params` die freien Parameter (Suche für B, Gewicht und Tiefe der Vektorliste,
+  Gewichte, Tiefe und k der RRF von A mit C).
 
 Regeln der Optimierschleife:
 
