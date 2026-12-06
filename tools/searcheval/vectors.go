@@ -235,6 +235,15 @@ type vectorIndex struct {
 	vecs [][]float32
 }
 
+// dims ist die Dimension der Vektoren, 0 bei einem leeren Index (kein
+// Markdown unter dem Pfad).
+func (x *vectorIndex) dims() int {
+	if len(x.vecs) == 0 {
+		return 0
+	}
+	return len(x.vecs[0])
+}
+
 // search liefert die depth besten Schlüssel nach Kosinus, bei Gleichstand
 // nach Schlüssel.
 func (x *vectorIndex) search(q []float32, depth int) []string {
@@ -357,12 +366,8 @@ func timing(ctx context.Context, w io.Writer, e *embedder, x *vectorIndex, queri
 		sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
 		return s[int(math.Ceil(q*float64(len(s))))-1]
 	}
-	dims := 0
-	if len(x.vecs) > 0 {
-		dims = len(x.vecs[0])
-	}
 	fmt.Fprintf(w, "Zeiten (%d Formulierungen einzeln, warm): Einbetten p50 %s p95 %s; Kosinussuche über %d Abschnitte × %d Dim. p50 %s p95 %s\n\n",
 		len(queries), p(embedT, 0.5).Round(100*time.Microsecond), p(embedT, 0.95).Round(100*time.Microsecond),
-		len(x.keys), dims, p(searchT, 0.5).Round(time.Microsecond), p(searchT, 0.95).Round(time.Microsecond))
+		len(x.keys), x.dims(), p(searchT, 0.5).Round(time.Microsecond), p(searchT, 0.95).Round(time.Microsecond))
 	return nil
 }

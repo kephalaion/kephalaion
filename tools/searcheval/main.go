@@ -270,7 +270,7 @@ func run(goldPath, goldCollection, goldName, dbPath, paramsPath, baselinePath, o
 			return err
 		}
 		fmt.Printf("Vektoren: Modell %s, %d Abschnitte, %d Dim.; %d neu eingebettet, %d aus dem Cache\n", cfg.embed.model,
-			len(e.vec.keys), len(e.vec.vecs[0]), e.emb.fresh, e.emb.cached)
+			len(e.vec.keys), e.vec.dims(), e.emb.fresh, e.emb.cached)
 		if cfg.embedTiming {
 			if err := timing(ctx, os.Stdout, e.emb, e.vec, formulations(cases)); err != nil {
 				return err

@@ -46,6 +46,14 @@ func TestVectorIndexSearch(t *testing.T) {
 	if got := x.search([]float32{0, 1}, 2); !reflect.DeepEqual(got, []string{"d#x", "c#x"}) {
 		t.Errorf("Tiefe: %v", got)
 	}
+	if d := x.dims(); d != 2 {
+		t.Errorf("dims: %d", d)
+	}
+	// Ohne Markdown unter dem Pfad ist der Index leer: keine Treffer, 0 Dim.
+	empty := &vectorIndex{}
+	if got := empty.search([]float32{1, 0}, 5); len(got) != 0 || empty.dims() != 0 {
+		t.Errorf("leerer Index: %v, %d Dim.", got, empty.dims())
+	}
 }
 
 // Der Text eines Abschnitts: Titel › Überschriftenpfad, description, Text.
