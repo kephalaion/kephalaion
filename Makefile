@@ -35,7 +35,7 @@ HOST_TARGET = $(shell go env GOOS)-$(shell go env GOARCH)
 # -buildvcs=false, weil der Commit ausdrücklich per -ldflags kommt.
 LDFLAGS = -s -w -X $(BUILDINFO).Version=$(VERSION) -X $(BUILDINFO).Commit=$(COMMIT)
 
-.PHONY: help build test check check-quick check-toolchain race cover mutate searcheval dist dist-host dev-install vscode-test vscode-vsix vscode-verify vscode-install clean
+.PHONY: help build test check check-quick check-toolchain race cover mutate searcheval searcheval-test dist dist-host dev-install vscode-test vscode-vsix vscode-verify vscode-install clean
 
 # Die Erweiterung für VS Code steckt im Binary (internal/vscodeext, go:embed).
 # vscode-vsix baut sie mit vsce in fester Fassung per npx (braucht Node.js und
@@ -63,6 +63,7 @@ help: ## Zeigt diese Hilfe an
 	@echo "  REQUIRE_VSCODE=1          ohne Erweiterung für VS Code nicht bauen (Release, CI)"
 	@echo "  MUTATE=./internal/ident   make mutate nur für dieses Paket"
 	@echo "  SEARCHEVAL_ARGS='-split test'  weitere Flags für make searcheval"
+	@echo "  SEARCHEVAL_KEEP=1         make searcheval misst die vorhandene Kopie der Replica"
 	@echo ""
 
 define build_binaries
@@ -152,22 +153,36 @@ check-toolchain: ## Prüft, ob die Toolchain aus go.mod läuft
 # liest das Goldset aus der Kopie und misst mit tools/searcheval (Build-Tag
 # searcheval). Die Replica enthält alle Collections ihres Hubs, deshalb nur
 # unter /tmp und nach der Messung zu löschen. Hier stehen nur Ort und Name des
-# Goldsets, nie sein Inhalt.
+# Goldsets, nie sein Inhalt. SEARCHEVAL_KEEP=1 misst die vorhandene Kopie
+# weiter, statt neu zu kopieren: bm25 rechnet mit der Statistik aller
+# Collections der Replica, eine neue Kopie kann die Ränge leicht verschieben;
+# eine Messreihe vergleicht so auf demselben Stand.
 SEARCHEVAL_DIR ?= /tmp/kephalaion-searcheval
 SEARCHEVAL_REPLICA ?= $(HOME)/.local/share/kephalaion/replicas/vm.db
 GOLD_COLLECTION ?= kephalaion-dev
 GOLD_NAME ?= results/2026-12-01-goldset-omni/goldset.jsonl
 SEARCHEVAL_ARGS ?=
+SEARCHEVAL_KEEP ?=
 
 searcheval: ## Misst die Suche am Goldset gegen eine Kopie der Replica (SEARCHEVAL_ARGS)
 	@set -eu; \
 	  umask 077; \
 	  mkdir -p "$(SEARCHEVAL_DIR)"; \
 	  chmod 700 "$(SEARCHEVAL_DIR)"; \
-	  rm -f "$(SEARCHEVAL_DIR)/replica.db"; \
-	  sqlite3 "$(SEARCHEVAL_REPLICA)" ".backup '$(SEARCHEVAL_DIR)/replica.db'"
+	  if [ "$(SEARCHEVAL_KEEP)" = 1 ] && [ -f "$(SEARCHEVAL_DIR)/replica.db" ]; then \
+	    echo "Kopie der Replica bleibt: $(SEARCHEVAL_DIR)/replica.db"; \
+	  else \
+	    rm -f "$(SEARCHEVAL_DIR)/replica.db"; \
+	    sqlite3 "$(SEARCHEVAL_REPLICA)" ".backup '$(SEARCHEVAL_DIR)/replica.db'"; \
+	  fi
 	go run -tags searcheval ./tools/searcheval -db "$(SEARCHEVAL_DIR)/replica.db" \
 	  -gold-collection "$(GOLD_COLLECTION)" -gold-name "$(GOLD_NAME)" $(SEARCHEVAL_ARGS)
+
+# Die Tests des Messprogramms laufen ohne Embedding-Dienst und ohne Goldset,
+# hinter demselben Build-Tag; make check sieht sie nicht.
+searcheval-test: ## Tests des Messprogramms (Build-Tag searcheval)
+	go vet -tags searcheval ./tools/searcheval
+	go test -tags searcheval ./tools/searcheval
 
 # Der Race-Detector braucht cgo und damit einen C-Compiler; das Binary selbst
 # baut weiter ohne.

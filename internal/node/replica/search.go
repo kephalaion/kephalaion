@@ -2,7 +2,9 @@ package replica
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -142,12 +144,19 @@ func (h Hit) key() string { return h.Name + "#" + h.Anchor }
 // Verzeichnis mit '/' am Ende, mindestens docs/) nach den Formulierungen
 // queries: je Formulierung die Teilanfragen aus parseQuery, jede eine Liste
 // nach bm25(), alle Listen aller Formulierungen zusammengeführt per
-// gewichteter RRF (fusion.RRF), die erste Formulierung mit p.FirstQuery. Eine
-// weitere Liste, etwa die der semantischen Suche, käme dort dazu. Höchstens
-// limit Treffer, von einem Dokument höchstens p.MaxHitsPerDocument.
+// gewichteter RRF (fusion.RRF), die erste Formulierung mit p.FirstQuery.
+// Höchstens limit Treffer, von einem Dokument höchstens p.MaxHitsPerDocument.
 // Formulierungen ohne Wort zählen nicht.
+//
+// extra sind weitere Listen in derselben Fusion, etwa die der semantischen
+// Suche (Task 048): Schlüssel name#anchor nach Rang, mit eigenem Gewicht.
+// Sie gehen vor dem Vorrang der Bezeichner und vor MaxHitsPerDocument in die
+// RRF; ein Abschnitt, den nur eine von ihnen fand, bekommt seine Felder aus
+// dem Index, ein Schlüssel, den der Index unter prefix nicht kennt, fällt
+// weg. Das Werkzeug search übergibt keine; ohne extra ist das Ergebnis
+// dasselbe wie vorher.
 func (r *Replica) Search(ctx context.Context, collection, prefix string, queries []string, limit int,
-	p SearchParams) ([]Hit, error) {
+	p SearchParams, extra ...fusion.List) ([]Hit, error) {
 	out := []Hit{}
 	if limit <= 0 {
 		return out, nil
@@ -199,7 +208,7 @@ func (r *Replica) Search(ctx context.Context, collection, prefix string, queries
 			return nil, err
 		}
 	}
-	keys := fusion.RRF(p.RRFK, lists...)
+	keys := fusion.RRF(p.RRFK, append(lists, extra...)...)
 	if p.IdentFirst && len(identKeys) > 0 {
 		sort.SliceStable(keys, func(i, j int) bool { return identKeys[keys[i]] && !identKeys[keys[j]] })
 	}
@@ -208,19 +217,86 @@ func (r *Replica) Search(ctx context.Context, collection, prefix string, queries
 		if len(out) >= limit {
 			break
 		}
-		h := found[k]
+		h, ok := found[k]
+		if !ok {
+			var err error
+			if h, ok, err = r.sectionHit(ctx, collection, prefix, hi, k); err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+		}
 		if perDoc[h.Name] >= p.MaxHitsPerDocument {
 			continue
 		}
 		perDoc[h.Name]++
-		var excerpt string
-		if err := r.db.QueryRowContext(ctx, qExcerpt, h.match, h.id).Scan(&excerpt); err != nil {
-			return nil, fmt.Errorf("Suche: Auszug: %w", err)
+		excerpt, err := r.excerpt(ctx, h)
+		if err != nil {
+			return nil, err
 		}
-		h.Excerpt = strings.Join(strings.Fields(excerpt), " ")
+		h.Excerpt = excerpt
 		out = append(out, h)
 	}
 	return out, nil
+}
+
+// qSectionHit liest die Felder eines Abschnitts über seinen Schlüssel, unter
+// einem Verzeichnis; bei zwei lebenden Zeilen desselben Namens die jüngste.
+const qSectionHit = `SELECT s.id, s.name, s.anchor, s.heading, s.headings, s.title, s.description
+	FROM sections s WHERE s.collection = ? AND s.name = ? AND s.anchor = ? AND s.name >= ? AND s.name < ?
+	ORDER BY s.id DESC LIMIT 1`
+
+// qBody ist der Text eines Abschnitts im Index, für den Auszug ohne Anfrage.
+const qBody = `SELECT body FROM sections_fts WHERE rowid = ?`
+
+// excerptWords ist die Länge eines Auszugs ohne Anfrage in Wörtern, so lang
+// wie der von snippet().
+const excerptWords = 24
+
+// sectionHit liest den Treffer zu einem Schlüssel name#anchor aus dem Index,
+// für einen Abschnitt, den nur eine weitere Liste fand; ok ist false, wenn
+// der Index ihn unter prefix nicht kennt.
+func (r *Replica) sectionHit(ctx context.Context, collection, prefix, hi, key string) (Hit, bool, error) {
+	i := strings.LastIndexByte(key, '#')
+	if i < 0 {
+		return Hit{}, false, nil
+	}
+	h := Hit{}
+	var headings string
+	err := r.db.QueryRowContext(ctx, qSectionHit, collection, key[:i], key[i+1:], prefix, hi).Scan(&h.id, &h.Name,
+		&h.Anchor, &h.Heading, &headings, &h.Title, &h.Description)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Hit{}, false, nil
+	}
+	if err != nil {
+		return Hit{}, false, fmt.Errorf("Suche: %w", err)
+	}
+	if err := json.Unmarshal([]byte(headings), &h.Headings); err != nil {
+		return Hit{}, false, fmt.Errorf("Suche: Überschriften von %s: %w", h.Name, err)
+	}
+	return h, true, nil
+}
+
+// excerpt ist der Auszug eines Treffers: zur Anfrage, die ihn fand, sonst
+// der Anfang seines Textes.
+func (r *Replica) excerpt(ctx context.Context, h Hit) (string, error) {
+	if h.match != "" {
+		var excerpt string
+		if err := r.db.QueryRowContext(ctx, qExcerpt, h.match, h.id).Scan(&excerpt); err != nil {
+			return "", fmt.Errorf("Suche: Auszug: %w", err)
+		}
+		return strings.Join(strings.Fields(excerpt), " "), nil
+	}
+	var body string
+	if err := r.db.QueryRowContext(ctx, qBody, h.id).Scan(&body); err != nil {
+		return "", fmt.Errorf("Suche: Auszug: %w", err)
+	}
+	words := strings.Fields(body)
+	if len(words) > excerptWords {
+		return strings.Join(words[:excerptWords], " ") + "…", nil
+	}
+	return strings.Join(words, " "), nil
 }
 
 // match fragt den Index mit einer Anfrage an FTS5 ab: höchstens depth

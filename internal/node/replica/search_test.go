@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/kephalaion/kephalaion/internal/fusion"
 )
 
 func TestParseQuery(t *testing.T) {
@@ -147,6 +149,57 @@ func TestSearch(t *testing.T) {
 	}
 	if hits, _ := r.Search(ctx, "w", "docs/", []string{"", " ?! "}, 10, DefaultSearchParams()); len(hits) != 0 {
 		t.Errorf("leer: %+v", hits)
+	}
+}
+
+// Weitere Listen (Task 048): Leere ändern nichts; ein Abschnitt, den nur
+// eine weitere Liste fand, kommt mit seinen Feldern aus dem Index; ein
+// Schlüssel, den der Index unter dem Verzeichnis nicht kennt, fällt weg; eine
+// schwere Liste hebt ihren Abschnitt in derselben RRF nach vorn.
+func TestSearchExtraLists(t *testing.T) {
+	r := readReplica(t, 10,
+		row("d1", "w", "docs/manual/sync.md", 1, 1, "---\ntitle: Sync\ndescription: How the replica syncs.\n---\n"+
+			"# Intro\nThe node pulls pages.\n## Pages\nA page ends at a revision.\n"),
+		row("d2", "w", "docs/other.md", 2, 1, "# Other\nNothing relevant here, only a replica mention.\n"),
+		row("d3", "v", "docs/x.md", 3, 1, "# X\nreplica sync\n"),
+	)
+	ctx := context.Background()
+	p := DefaultSearchParams()
+	p.MaxHitsPerDocument = 3
+	keys := func(hits []Hit) []string {
+		var out []string
+		for _, h := range hits {
+			out = append(out, h.Name+"#"+h.Anchor)
+		}
+		return out
+	}
+	plain, err := r.Search(ctx, "w", "docs/", []string{"replica pages"}, 10, p)
+	if err != nil || len(plain) == 0 || plain[0].Name == "docs/other.md" {
+		t.Fatalf("ohne Zusatzliste: %v %v", keys(plain), err)
+	}
+	empty, err := r.Search(ctx, "w", "docs/", []string{"replica pages"}, 10, p, fusion.List{Weight: 1},
+		fusion.List{Weight: 0, Keys: []string{"docs/other.md#other"}})
+	if err != nil || !reflect.DeepEqual(plain, empty) {
+		t.Errorf("leere Zusatzlisten: %v gegen %v (%v)", keys(empty), keys(plain), err)
+	}
+	only := fusion.List{Weight: 1, Keys: []string{"docs/unknown.md#x", "docs/x.md#x", "docs/manual/sync.md#pages",
+		"no-anchor"}}
+	hits, err := r.Search(ctx, "w", "docs/", []string{"zebra"}, 10, p, only)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("nur aus der Zusatzliste: %v %v", keys(hits), err)
+	}
+	if h := hits[0]; h.Name != "docs/manual/sync.md" || h.Anchor != "pages" || h.Heading != "Pages" ||
+		!reflect.DeepEqual(h.Headings, []string{"Intro", "Pages"}) || h.Title != "Sync" ||
+		h.Description != "How the replica syncs." || h.Excerpt != "A page ends at a revision." {
+		t.Errorf("Felder: %+v", h)
+	}
+	if hits, err := r.Search(ctx, "w", "docs/generated/", nil, 10, p, only); err != nil || len(hits) != 0 {
+		t.Errorf("außerhalb des Verzeichnisses: %v %v", keys(hits), err)
+	}
+	heavy := fusion.List{Weight: 10, Keys: []string{"docs/other.md#other"}}
+	hits, err = r.Search(ctx, "w", "docs/", []string{"replica pages"}, 10, p, heavy)
+	if err != nil || len(hits) == 0 || hits[0].Name != "docs/other.md" || hits[0].Excerpt == "" {
+		t.Errorf("Fusion: %v %v", keys(hits), err)
 	}
 }
 

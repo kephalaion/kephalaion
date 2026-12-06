@@ -2,9 +2,11 @@
 
 // Command searcheval ist das Messprogramm der Suche (docs/indizierung.md,
 // „Suche messen“): Es misst die Volltextsuche des Nodes an einem Goldset
-// gegen eine Kopie einer Replica, mit demselben Weg wie das Werkzeug search.
-// Goldset und Replica liegen nie im Repo; make searcheval kopiert die
-// Replica nach /tmp und ruft dieses Programm.
+// gegen eine Kopie einer Replica, mit demselben Weg wie das Werkzeug search;
+// mit -embed-url kommt eine Vektorliste aus einem Embedding-Dienst dazu, in
+// derselben Fusion (vectors.go). Goldset, Replica und Vektoren liegen nie im
+// Repo; make searcheval kopiert die Replica nach /tmp und ruft dieses
+// Programm.
 //
 // Hinter dem Build-Tag searcheval, damit make check, go vet und der normale
 // Bau es nicht sehen:
@@ -28,6 +30,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/kephalaion/kephalaion/internal/fusion"
 	"github.com/kephalaion/kephalaion/internal/node/replica"
 )
 
@@ -125,6 +128,38 @@ type config struct {
 	// textHits und maxTokens wie bei search: wie viele Treffer Text tragen
 	// und wie groß er höchstens ist.
 	textHits, maxTokens int
+	// embed ist der Embedding-Dienst; ohne url keine Vektorliste.
+	embed embedConfig
+	// embedTiming misst die Zeiten der Vektorliste.
+	embedTiming bool
+}
+
+// params sind die freien Parameter einer Messung (-params): die der Suche
+// (replica.SearchParams) und die der Vektorliste, die nur das Messprogramm
+// kennt.
+type params struct {
+	replica.SearchParams
+	// WeightVector ist das Gewicht der Vektorliste in der Fusion, mit dem
+	// Faktor ihrer Formulierung (first_query) wie beim Volltext.
+	WeightVector float64 `json:"weight_vector"`
+	// VectorDepth ist, wie viele Abschnitte die Vektorliste trägt.
+	VectorDepth int `json:"vector_depth"`
+	// VectorQueries: first nur die erste Formulierung, all je Formulierung
+	// eine Liste.
+	VectorQueries string `json:"vector_queries"`
+	// VectorOnly: nur die Vektorliste, ohne Volltext (zum Vergleich).
+	VectorOnly bool `json:"vector_only"`
+}
+
+func defaultParams() params {
+	return params{SearchParams: replica.DefaultSearchParams(), WeightVector: 1, VectorDepth: 50, VectorQueries: "first"}
+}
+
+func (p params) check() error {
+	if p.VectorQueries != "first" && p.VectorQueries != "all" {
+		return fmt.Errorf("vector_queries %q: erwartet first oder all", p.VectorQueries)
+	}
+	return nil
 }
 
 func main() {
@@ -144,6 +179,15 @@ func main() {
 	textHits := flag.Int("text-hits", replica.DefaultTextHits, "Treffer mit Text, wie bei search")
 	maxTokens := flag.Int("max-tokens", replica.DefaultMaxTokens, "Budget für den Text in Tokens, wie max_tokens bei search")
 	cpuProfile := flag.String("cpuprofile", "", "CPU-Profil in diese Datei schreiben")
+	var ec embedConfig
+	flag.StringVar(&ec.url, "embed-url", "", "Embedding-Dienst, OpenAI-kompatibel (…/v1/embeddings); ohne: keine Vektorliste")
+	flag.StringVar(&ec.model, "embed-model", "", "Modell für den Embedding-Dienst, auch Schlüssel im Cache")
+	flag.StringVar(&ec.queryPrefix, "query-prefix", "", "Präfix vor jeder Formulierung, wie die Modellkarte es verlangt")
+	flag.StringVar(&ec.docPrefix, "doc-prefix", "", "Präfix vor jedem Abschnitt, wie die Modellkarte es verlangt")
+	flag.IntVar(&ec.dims, "embed-dims", 0, "Vektoren auf so viele Dimensionen kürzen (Matryoshka); 0: ganz")
+	flag.IntVar(&ec.batch, "embed-batch", 16, "Texte je Anfrage an den Embedding-Dienst")
+	flag.StringVar(&ec.cache, "vectors-cache", "", "Datei für die Vektoren je Modell und Fassung der Zerlegung (nur unter /tmp)")
+	embedTiming := flag.Bool("embed-timing", false, "Zeiten messen: Formulierung einzeln einbetten, Kosinussuche")
 	flag.Parse()
 	if *cpuProfile != "" {
 		f, err := os.Create(*cpuProfile)
@@ -154,7 +198,7 @@ func main() {
 	}
 	if err := run(*goldPath, *goldCollection, *goldName, *dbPath, *paramsPath, *baselinePath, *out, *sweepPath, *rounds,
 		config{collection: *collection, prefix: *path, limit: *limit, split: *split, textHits: *textHits,
-			maxTokens: *maxTokens}); err != nil {
+			maxTokens: *maxTokens, embed: ec, embedTiming: *embedTiming}); err != nil {
 		fmt.Fprintln(os.Stderr, "searcheval:", err)
 		pprof.StopCPUProfile()
 		os.Exit(1)
@@ -187,7 +231,7 @@ func run(goldPath, goldCollection, goldName, dbPath, paramsPath, baselinePath, o
 	if err != nil {
 		return err
 	}
-	p := replica.DefaultSearchParams()
+	p := defaultParams()
 	if paramsPath != "" {
 		b, err := os.ReadFile(paramsPath)
 		if err != nil {
@@ -196,6 +240,9 @@ func run(goldPath, goldCollection, goldName, dbPath, paramsPath, baselinePath, o
 		if err := strictUnmarshal(b, &p); err != nil {
 			return fmt.Errorf("-params: %w", err)
 		}
+	}
+	if err := p.check(); err != nil {
+		return fmt.Errorf("-params: %w", err)
 	}
 	var base []result
 	if baselinePath != "" {
@@ -208,6 +255,33 @@ func run(goldPath, goldCollection, goldName, dbPath, paramsPath, baselinePath, o
 		}
 	}
 	e := evaluator{r: r, cfg: cfg, cases: cases, split: splits(cases)}
+	if cfg.embed.url != "" {
+		if cfg.embed.model == "" {
+			return errors.New("-embed-model fehlt")
+		}
+		if e.emb, err = newEmbedder(cfg.embed); err != nil {
+			return err
+		}
+		secs, err := corpus(ctx, r, cfg.collection, cfg.prefix)
+		if err != nil {
+			return err
+		}
+		if e.vec, err = buildIndex(ctx, e.emb, secs); err != nil {
+			return err
+		}
+		fmt.Printf("Vektoren: Modell %s, %d Abschnitte, %d Dim.; %d neu eingebettet, %d aus dem Cache\n", cfg.embed.model,
+			len(e.vec.keys), len(e.vec.vecs[0]), e.emb.fresh, e.emb.cached)
+		if cfg.embedTiming {
+			if err := timing(ctx, os.Stdout, e.emb, e.vec, formulations(cases)); err != nil {
+				return err
+			}
+		}
+		defer func() {
+			if err := e.emb.save(); err != nil {
+				fmt.Fprintln(os.Stderr, "searcheval: Cache:", err)
+			}
+		}()
+	}
 	if sweepPath != "" {
 		b, err := os.ReadFile(sweepPath)
 		if err != nil {
@@ -227,6 +301,9 @@ func run(goldPath, goldCollection, goldName, dbPath, paramsPath, baselinePath, o
 	}
 	pb, _ := json.Marshal(p)
 	fmt.Printf("Parameter: %s\n", pb)
+	if e.vec == nil {
+		fmt.Println("Ohne Vektorliste (kein -embed-url).")
+	}
 	fmt.Printf("Split: %s, Collection %s, Pfad %s, Top %d, Text bei %d Treffern, höchstens %d Tokens\n\n", cfg.split,
 		cfg.collection, cfg.prefix, cfg.limit, cfg.textHits, cfg.maxTokens)
 	textSummary(os.Stdout, res)
@@ -293,12 +370,74 @@ type evaluator struct {
 	cfg   config
 	cases []goldCase
 	split map[string]string
+	// emb und vec: Embedding-Dienst und Vektoren der Abschnitte, nil ohne
+	// -embed-url.
+	emb *embedder
+	vec *vectorIndex
+}
+
+// formulations sind alle Formulierungen des Goldsets, je einmal: Wortlaut und
+// Agentenanfrage.
+func formulations(cases []goldCase) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, c := range cases {
+		for _, q := range []*string{&c.Question, c.AgentQuery} {
+			if q != nil && strings.TrimSpace(*q) != "" && !seen[*q] {
+				seen[*q] = true
+				out = append(out, *q)
+			}
+		}
+	}
+	return out
+}
+
+// vectorLists sind die Vektorlisten zu den Formulierungen: nur die erste
+// oder je Formulierung eine, jede mit WeightVector und dem Faktor ihrer
+// Formulierung wie beim Volltext (die erste mit FirstQuery, wenn es mehrere
+// gibt).
+func (e evaluator) vectorLists(ctx context.Context, queries []string, p params) ([]fusion.List, error) {
+	if e.vec == nil || p.WeightVector <= 0 {
+		return nil, nil
+	}
+	var qs []string
+	for _, q := range queries {
+		if strings.TrimSpace(q) != "" {
+			qs = append(qs, q)
+		}
+	}
+	n := len(qs)
+	if p.VectorQueries == "first" && n > 1 {
+		qs = qs[:1]
+	}
+	var out []fusion.List
+	for i, q := range qs {
+		f := 1.0
+		if i == 0 && n > 1 {
+			f = p.FirstQuery
+		}
+		v, err := e.emb.queryVector(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, fusion.List{Weight: p.WeightVector * f, Keys: e.vec.search(v, p.VectorDepth)})
+	}
+	return out, nil
 }
 
 // search geht denselben Weg wie das Werkzeug search, samt Text der besten
-// Treffer.
-func (e evaluator) search(ctx context.Context, queries []string, p replica.SearchParams) ([]replica.Hit, error) {
-	hits, err := e.r.Search(ctx, e.cfg.collection, e.cfg.prefix, queries, e.cfg.limit, p)
+// Treffer; die Vektorlisten gehen über den Einstieg von replica.Search in
+// dieselbe Fusion.
+func (e evaluator) search(ctx context.Context, queries []string, p params) ([]replica.Hit, error) {
+	extra, err := e.vectorLists(ctx, queries, p)
+	if err != nil {
+		return nil, err
+	}
+	sp := p.SearchParams
+	if p.VectorOnly {
+		sp.WeightAll, sp.WeightAny, sp.WeightIdent = 0, 0, 0
+	}
+	hits, err := e.r.Search(ctx, e.cfg.collection, e.cfg.prefix, queries, e.cfg.limit, sp, extra...)
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +446,7 @@ func (e evaluator) search(ctx context.Context, queries []string, p replica.Searc
 }
 
 // evaluate misst alle Fälle des gewählten Splits in allen Varianten.
-func (e evaluator) evaluate(ctx context.Context, p replica.SearchParams) ([]result, error) {
+func (e evaluator) evaluate(ctx context.Context, p params) ([]result, error) {
 	var res []result
 	for _, c := range e.cases {
 		if len(c.Gold) == 0 {
@@ -368,20 +507,26 @@ func (e evaluator) evaluate(ctx context.Context, p replica.SearchParams) ([]resu
 }
 
 // pair ist ein Paar aus Gruppe und Variante, wie es der Bericht nennt.
-type pair struct{ key, label string }
+type pair struct{ key, label, variant string }
+
+// enWay ist die Gruppe „englischer Weg“ (Task 048): englisch im Wortlaut und
+// deutsch mit Agentenanfrage und Wortlaut, die englische zuerst — der Weg,
+// den Agenten gehen.
+const enWay = "enweg"
 
 var pairs = []pair{
-	{"question/alle", "alle im Wortlaut"},
-	{"question/de", "deutsch"},
-	{"question/en", "englisch"},
-	{"question/ident", "Bezeichner"},
-	{"agent_en/de", "deutsch mit englischer Agentenanfrage"},
-	{"multi/de", "deutsch, Agentenanfrage und Wortlaut (multi)"},
+	{"question/alle", "alle im Wortlaut", "question"},
+	{enWay, "englischer Weg (englisch + multi)", "question+multi"},
+	{"question/de", "deutsch", "question"},
+	{"question/en", "englisch", "question"},
+	{"question/ident", "Bezeichner", "question"},
+	{"agent_en/de", "deutsch mit englischer Agentenanfrage", "agent_en"},
+	{"multi/de", "deutsch, Agentenanfrage und Wortlaut (multi)", "multi"},
 }
 
 // constrained sind die Paare der Nebenbedingung (ohne alle: die Summe);
 // multi nur, wenn der Ausgangswert es enthält.
-var constrained = []string{"question/de", "question/en", "question/ident", "agent_en/de", "multi/de"}
+var constrained = []string{enWay, "question/de", "question/en", "question/ident", "agent_en/de", "multi/de"}
 
 type agg struct {
 	n                     int
@@ -400,6 +545,9 @@ func pairKeys(x result) []string {
 	keys := []string{x.Variant + "/" + x.Lang}
 	if x.Variant == variantQuestion {
 		keys = append(keys, "question/alle")
+	}
+	if (x.Variant == variantQuestion && x.Lang == "en") || x.Variant == variantMulti {
+		keys = append(keys, enWay)
 	}
 	return keys
 }
@@ -486,8 +634,7 @@ func report(w io.Writer, res, base []result) {
 			if a == nil {
 				continue
 			}
-			variant := strings.SplitN(p.key, "/", 2)[0]
-			line := fmt.Sprintf("| %s | %s | %d | %s | %s | %s | %s | %s | %s |", p.label, variant, a.n, f2(a.div(a.h1)),
+			line := fmt.Sprintf("| %s | %s | %d | %s | %s | %s | %s | %s | %s |", p.label, p.variant, a.n, f2(a.div(a.h1)),
 				f2(a.div(a.h3)), f2(a.div(a.h5)), f2(a.div(a.mrr)), f2(a.div(a.rec5)), f2(a.div(a.text)))
 			if old != nil {
 				if o := old[p.key]; o != nil {
@@ -580,7 +727,8 @@ type sweepStep struct {
 }
 
 // objective ist das Ziel der Wahl: der Mittelwert aus Hit@5 und MRR über
-// alle Paare (ohne alle im Wortlaut, das die Summe ist).
+// alle Paare (ohne alle im Wortlaut, das die Summe ist); der englische Weg
+// zählt als eigenes Paar mit.
 func objective(res []result) float64 {
 	a := aggregate(res, nil)
 	sum, n := 0.0, 0
@@ -635,7 +783,7 @@ func violations(res, base []result) []string {
 
 // with setzt einen Parameter über seinen JSON-Namen; ein Punkt geht eine
 // Ebene tiefer (weights.body).
-func with(p replica.SearchParams, name string, value json.RawMessage) (replica.SearchParams, error) {
+func with(p params, name string, value json.RawMessage) (params, error) {
 	b, err := json.Marshal(p)
 	if err != nil {
 		return p, err
@@ -661,8 +809,11 @@ func with(p replica.SearchParams, name string, value json.RawMessage) (replica.S
 	}
 	m[outer] = value
 	b, _ = json.Marshal(m)
-	var q replica.SearchParams
+	var q params
 	if err := strictUnmarshal(b, &q); err != nil {
+		return p, err
+	}
+	if err := q.check(); err != nil {
 		return p, err
 	}
 	return q, nil
@@ -671,8 +822,8 @@ func with(p replica.SearchParams, name string, value json.RawMessage) (replica.S
 // sweep sucht die Parameter Koordinate für Koordinate auf dem Dev-Split:
 // je Parameter der Wert mit dem besten Ziel, ohne dass ein Paar unter den
 // Ausgangswert fällt; bei Gleichstand bleibt der bisherige Wert.
-func (e evaluator) sweep(ctx context.Context, p replica.SearchParams, steps []sweepStep, rounds int,
-	base []result) (replica.SearchParams, error) {
+func (e evaluator) sweep(ctx context.Context, p params, steps []sweepStep, rounds int,
+	base []result) (params, error) {
 	res, err := e.evaluate(ctx, p)
 	if err != nil {
 		return p, err

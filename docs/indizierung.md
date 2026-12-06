@@ -403,7 +403,10 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   `SEARCHEVAL_ARGS`, etwa `SEARCHEVAL_ARGS='-split dev -out /tmp/kephalaion-searcheval/a.json'`;
   Ort und Name des Goldsets über `GOLD_COLLECTION` und `GOLD_NAME`, die Replica über
   `SEARCHEVAL_REPLICA`. Die Replica enthält alle Collections ihres Hubs: Die Kopie wird nach der
-  Messung gelöscht. Tokens liegen nicht in der Replica.
+  Messung gelöscht. Tokens liegen nicht in der Replica. bm25 rechnet mit der Statistik des ganzen
+  Index, also aller Collections der Replica: Eine neue Kopie kann Ränge leicht verschieben, auch
+  wenn sich in der gemessenen Collection nichts geändert hat. `SEARCHEVAL_KEEP=1` misst deshalb
+  eine Messreihe auf der vorhandenen Kopie.
 - **Ausgabe** je Paar aus Gruppe (alle im Wortlaut, deutsch, englisch, Bezeichner) und Variante
   (`question` = Wortlaut, `agent_en` = nur die englische Agentenanfrage deutscher Fälle, `multi` =
   beides zusammen als `queries`): n, Hit@1/3/5, MRR, Recall@5 und der Anteil mit Text (unten); je
@@ -414,6 +417,25 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   (`-split dev|test|all`). Parameter werden nur auf dem Dev-Split gesucht (`-sweep`: Koordinatensuche
   über eine JSON-Liste von Parametern und Werten, nur mit `-split dev`); der Test-Split bestätigt
   einmal am Ende.
+- **Vektorliste (Task 048):** Mit `-embed-url` (OpenAI-kompatibel, `…/v1/embeddings`) und
+  `-embed-model` bettet ein Embedding-Dienst die Abschnitte der Collection unter dem Pfad ein —
+  zerlegt wie der Index (`internal/sections`), als Text `Titel › Überschriftenpfad`, `description`
+  und Abschnittstext — und die Formulierungen der Fälle; gesucht wird per Kosinus über alle
+  Abschnitte. Die Liste geht über den Einstieg von `replica.Search` (weitere `fusion.List`s) in
+  dieselbe RRF wie der Volltext, vor dem Vorrang der Bezeichner und `max_hits_per_document`; das
+  Werkzeug `search` übergibt keine. Ihre Parameter kennt nur das Messprogramm (`-params`):
+  `weight_vector`, `vector_depth`, `vector_queries` (`first` oder `all`, je Formulierung eine Liste
+  mit dem Faktor der Formulierung wie beim Volltext), `vector_only` (ohne Volltext). Präfixe nach
+  der Modellkarte über `-query-prefix` und `-doc-prefix`, Kürzen (Matryoshka) über `-embed-dims`,
+  die Vektoren im Cache `-vectors-cache <datei>` (je Modell und Fassung der Zerlegung, nur unter
+  `/tmp/kephalaion-searcheval/`), Zeiten mit `-embed-timing`. Die Gruppe „englischer Weg“
+  (englisch im Wortlaut und `multi`) steht in der Ausgabe und im Ziel der Koordinatensuche.
+  Tests ohne Dienst: `make searcheval-test`.
+- **Embedding-Dienst für die Messung:** Text Embeddings Inference im CPU-Image per Docker, Port
+  nur auf `127.0.0.1`, Modelle unter `/tmp/kephalaion-searcheval/`, etwa
+  `docker run -d -p 127.0.0.1:18080:80 -v /tmp/kephalaion-searcheval/models:/data
+  ghcr.io/huggingface/text-embeddings-inference:cpu-1.10 --model-id <modell> --max-batch-tokens 8192`.
+  Abschnittstexte gehen nur an diesen lokalen Dienst. Kein Python und kein cgo im Repo.
 
 Regeln der Optimierschleife:
 

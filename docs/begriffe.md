@@ -740,14 +740,24 @@ Ausführlich: [`konzept.md`](konzept.md).
 - **fusion** (Fusion, RRF) — Zusammenführen mehrerer Trefferlisten zu einer nach gewichteter
   Reciprocal Rank Fusion (Task 046, `internal/fusion`): Ein Eintrag bekommt je Liste Gewicht /
   (k + Rang) und wird nach der Summe geordnet. **search** führt so die Teilanfragen (alle Begriffe,
-  irgendeiner, nur Bezeichner) und die Formulierungen aus `queries` zusammen; eine Liste der
-  semantischen Suche käme ohne Umbau dazu.
+  irgendeiner, nur Bezeichner) und die Formulierungen aus `queries` zusammen; weitere Listen,
+  etwa die **vectorlist**, nimmt `replica.Search` in dieselbe Fusion auf (Task 048).
 - **goldset** (Goldset) — Testsatz für **search**: je Fall eine Frage, wahlweise die englische
   Anfrage eines Agenten, Sprache und die richtigen **section**s mit Grad. Liegt in einer
   Collection, nie im Repo; gemessen wird mit dem **searcheval**.
 - **searcheval** (Messprogramm) — `tools/searcheval`, hinter dem Build-Tag `searcheval`: misst
   **search** an einem **goldset** gegen eine Kopie einer Replica, auf demselben Weg wie das
   Werkzeug; `make searcheval` kopiert und misst in einem Schritt.
+- **vectorlist** (Vektorliste) — Trefferliste der semantischen Suche: Abschnitte nach Kosinus
+  zwischen dem Vektor einer Formulierung und den Vektoren der **section**s, die ein
+  **embedding service** liefert. Bisher nur im **searcheval** (Task 048), über **fusion** mit dem
+  Volltext zusammengeführt.
+- **embedding service** (Embedding-Dienst) — Dienst, der Text in Vektoren umrechnet, hinter der
+  OpenAI-kompatiblen Schnittstelle `/v1/embeddings`; für die Messung Text Embeddings Inference
+  (TEI) lokal per Docker.
+- **englischer Weg** — Gruppe des **searcheval**: Fälle englisch im Wortlaut und deutsche Fälle mit
+  englischer Agentenanfrage zuerst (`multi`), der Weg, den Agenten mit **search** gehen; Maßstab
+  von Task 048.
 - **list** — Werkzeug des Nodes: Inhalt eines Verzeichnisses aus der Replica, ohne Löschmarken
   und `SYSTEM:`-Namen; ohne `collection` die lesbaren Collections. Sortiert nach `name`,
   `created` oder `updated`, geblättert mit `limit` und `cursor`, gefiltert mit `mask`.
