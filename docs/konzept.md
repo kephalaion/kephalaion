@@ -3075,6 +3075,20 @@ sie auf den allgemeinen aufsetzen oder in k-playbook bleiben:
    weitere Listen in dieselbe Fusion (Standard keine). Ein Embedding-Dienst (TEI) braucht auf
    zwei Kernen rund 15 ms je kurzer Anfrage und 1 GB Speicher, wenn `--max-batch-tokens` klein
    bleibt.
+   **Für Fragen zum Code gemessen am 2026-12-06 (Task 049): Vektoren über Code lohnen sich, als
+   Ergänzung der Suche über die erzeugte Code-Doku.** Goldset mit 45 Fragen zum Code eines
+   Python-Projekts (rund 4.700 **code chunk**s; Gold = Datei plus Funktion oder Klasse; Inhalt,
+   Bezeichner, Begriffe der Oberfläche), Maßstab Hit@5 auf Ebene Symbol, „lohnt“ ab +0,10
+   gegenüber `search` über die Code-Doku. Ergebnis über alle Fälle: Code-Doku 0,40, Volltext
+   über die Code-Stücke 0,47 (Schwelle verfehlt), Vektoren über die Stücke 0,56, Fusion der
+   Code-Doku-Treffer mit den Vektoren (RRF, nur im Messprogramm) **0,69**, auf Test 0,59 gegen
+   0,29. Das mehrsprachige granite-embedding-97m schlägt ein auf Code trainiertes Modell
+   (jina-embeddings-v2-base-code). Eine Code-Doku mit Verweisen je Abschnitt samt Symbol statt
+   gesammelt am Ende hebt schon die heutige Suche auf 0,56 (an k-playbook gemeldet); eine
+   Zuordnung von Begriffen der Oberfläche zum Code hilft nur als eigene Einträge eines Index über
+   Code. Gebaut ist nichts: Offen sind, wie Abschnitte der Doku und Code-Stücke in einer
+   Antwort zusammenkommen, woher der Node oder Hub die Code-Stücke bekommt und was das auf dem
+   Hub kostet. Messbericht in der Collection unter `results/2026-12-06-code-vektoren/`.
 
 ## Offene Punkte
 

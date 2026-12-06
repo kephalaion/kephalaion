@@ -1,6 +1,6 @@
 # Fortschritt
 
-Stand: 2026-12-06 (Release v0.7.1 mit Task 048, auf Wunsch des Nutzers als installierbarer Stand statt Dev-Build; Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
+Stand: 2026-12-06 (Task 049 Vektoren über Code ausgeführt: lohnen sich als Ergänzung der Suche über die Code-Doku, noch nicht gebaut; Release v0.7.1 mit Task 048, auf Wunsch des Nutzers als installierbarer Stand statt Dev-Build; Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
 Gewichte je Spalte, `queries`, Text der besten Abschnitte — Etappen 1–6 ausgeführt, Abnahme am
 Goldset erfüllt, mit `make dev-install` am Node; Rang und Text in einer neuen Sitzung sind
 Nacharbeit des Nutzers; 2026-11-26: Task 045 VS Code: der Baum zeigt ohne Einstellung nur die Collection des
@@ -471,6 +471,22 @@ ist Nacharbeit des Nutzers)
     v0.4.0 am 2026-11-10, der k-playbook-Sitzung gemeldet.
 
 ## In Arbeit
+
+- **Task 049 — Fragen zum Code: Code-Doku, Volltext und Vektoren
+  über Code** (2026-12-06, Etappen 1–7 ausgeführt; `docs/konzept.md`, Stufe 5;
+  `docs/indizierung.md`, „Suche messen“):
+  - `tools/searcheval/codechunks.py` (Zerleger für Python-Quelltext in **code chunk**s, Python 3
+    mit Standardbibliothek, Test über `make searcheval-test`); Messung über Code in
+    `tools/searcheval` mit den Wegen Code-Doku, Volltext über Stücke, Vektoren, Fusion;
+    Varianten der Doku über `-code-doc-variant`, Stücke aus Zuordnungen (**mapped chunk**);
+  - Goldset mit 45 Fragen (in der Collection, nicht im Repo), Split 28/17, test einmal
+    gerechnet: Hit@5 Symbol über alle Code-Doku 0,40, Volltext über Code 0,47, Fusion
+    Code-Doku mit Vektoren (granite-97m) 0,69 — Stufe „Vektoren über Code“; Code-Doku mit
+    Verweisen je Abschnitt samt Symbol 0,56 (an k-playbook gemeldet); Zuordnung Oberfläche →
+    Code als eigene Stücke hebt die Oberflächenfragen um 0,15–0,23; Messbericht unter
+    `keph:/results/2026-12-06-code-vektoren/README.md`;
+  - offen: ob und wie gebaut wird (Zusammenführen von Abschnitten und Code-Stücken, Herkunft
+    der Code-Stücke, Kosten auf dem Hub); Oberflächenfragen bleiben schwach.
 
 - **Task 048 (`048-rag-offline-vergleich`) — RAG Stufe 1: Vektoren gegen die lokale Suche**
   (2026-12-06, Etappen 1–5 ausgeführt; `docs/konzept.md`, Stufe 5; `docs/indizierung.md`,
