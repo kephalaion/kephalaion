@@ -3089,6 +3089,16 @@ sie auf den allgemeinen aufsetzen oder in k-playbook bleiben:
    Code. Gebaut ist nichts: Offen sind, wie Abschnitte der Doku und Code-Stücke in einer
    Antwort zusammenkommen, woher der Node oder Hub die Code-Stücke bekommt und was das auf dem
    Hub kostet. Messbericht in der Collection unter `results/2026-12-06-code-vektoren/`.
+   **Nachgemessen am 2026-12-07 (Task 050), nachdem der Erzeuger der Code-Doku die Verweise je
+   Abschnitt samt Symbol übernommen hatte:** Die neu erzeugte Code-Doku hebt `search` für
+   Fragen zum Code von 0,40 auf 0,62 Hit@5 (Ebene Symbol, alle 45 Fälle; Test 0,53), mehr als
+   die Variante aus Task 049 versprach. Die Suche über die Doku wird dabei aber schlechter als
+   erlaubt (höchstens −0,04): im Wortlaut Hit@5 −0,04 und MRR −0,06, Agentenanfrage und
+   Wortlaut zusammen −0,08 und −0,15. Die Verluste liegen in der Abschnittswahl: Die neue
+   Fassung ist feiner geschnitten, und weil je Dokument nur ein Abschnitt zählt, gewinnt öfter
+   ein Nachbarabschnitt statt des richtigen. Der Ansatz für die Abschnittswahl im Dokument
+   (siehe oben) bleibt damit der nächste Hebel. Messbericht unter
+   `results/2026-12-07-code-doku-nachmessen/`.
 
 ## Offene Punkte
 

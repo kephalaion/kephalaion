@@ -1,6 +1,6 @@
 # Fortschritt
 
-Stand: 2026-12-06 (Task 049 Vektoren über Code ausgeführt: lohnen sich als Ergänzung der Suche über die Code-Doku, noch nicht gebaut; Release v0.7.1 mit Task 048, auf Wunsch des Nutzers als installierbarer Stand statt Dev-Build; Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
+Stand: 2026-12-07 (Task 050 Code-Doku im neuen Format nachgemessen: Fragen zum Code 0,40 → 0,62, Suche über die Doku schlechter als erlaubt, Meldung an k-playbook angenommen; 2026-12-06: Task 049 Vektoren über Code ausgeführt: lohnen sich als Ergänzung der Suche über die Code-Doku, noch nicht gebaut; Release v0.7.1 mit Task 048, auf Wunsch des Nutzers als installierbarer Stand statt Dev-Build; Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
 Gewichte je Spalte, `queries`, Text der besten Abschnitte — Etappen 1–6 ausgeführt, Abnahme am
 Goldset erfüllt, mit `make dev-install` am Node; Rang und Text in einer neuen Sitzung sind
 Nacharbeit des Nutzers; 2026-11-26: Task 045 VS Code: der Baum zeigt ohne Einstellung nur die Collection des
@@ -471,6 +471,20 @@ ist Nacharbeit des Nutzers)
     v0.4.0 am 2026-11-10, der k-playbook-Sitzung gemeldet.
 
 ## In Arbeit
+
+- **Task 050 — Code-Doku im neuen Format nachgemessen** (2026-12-07, Etappen 1–5 ausgeführt;
+  `docs/konzept.md`, Stufe 5); kein Code geändert, die Zählregel des Messprogramms erkennt das
+  neue Format:
+  - alte gegen neue Fassung der erzeugten Code-Doku auf derselben Kopie der Replica; Gold-Anker
+    des Doku-Goldsets vorher nach Inhalt nachgezogen und vom Nutzer bestätigt;
+  - Fragen zum Code (Weg A, Hit@5 Symbol, alle 45 Fälle) 0,40 → 0,62, Kriterium gehalten;
+    Doku-Goldset im Wortlaut Hit@5/MRR 0,71/0,65 → 0,67/0,60, Agentenanfrage und Wortlaut
+    0,77/0,58 → 0,69/0,43, Kriterium (höchstens −0,04) verfehlt, Ursache vor allem die
+    Abschnittswahl im feiner geschnittenen Dokument;
+  - Meldung an k-playbook auf „angenommen“; Messbericht unter
+    `keph:/results/2026-12-07-code-doku-nachmessen/README.md`;
+  - offen: Versuch mit dem Agenten selbst auf dem Goldset über Code; ob die Abschnittswahl
+    zuerst angegangen wird, entscheidet der Nutzer.
 
 - **Task 049 — Fragen zum Code: Code-Doku, Volltext und Vektoren
   über Code** (2026-12-06, Etappen 1–7 ausgeführt; `docs/konzept.md`, Stufe 5;
