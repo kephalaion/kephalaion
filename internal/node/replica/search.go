@@ -78,9 +78,6 @@ type ColumnWeights struct {
 	Body        float64 `json:"body"`
 	Heading     float64 `json:"heading"`
 	Idents      float64 `json:"idents"`
-	// Code ist das Gewicht der Listen „Code:“ (Task 052); gleich Body
-	// rechnet bm25 wie vor der eigenen Spalte, als stünden sie im Text.
-	Code float64 `json:"code"`
 }
 
 // DefaultSearchParams liefert die Standardwerte der Suche, gewählt am
@@ -92,7 +89,7 @@ type ColumnWeights struct {
 func DefaultSearchParams() SearchParams {
 	return SearchParams{
 		Weights: ColumnWeights{Title: 8, Headings: 1, Questions: 8, Description: 1, Hints: 3, Body: 0.5, Heading: 8,
-			Idents: 0, Code: 0.5},
+			Idents: 0},
 		LeadDoc:            0.5,
 		OtherDoc:           0.5,
 		MaxHitsPerDocument: 1,
@@ -119,10 +116,10 @@ func searchSQL(p SearchParams) string {
 	return fmt.Sprintf(`SELECT s.id, s.name, s.anchor, s.heading, s.headings, s.title, s.description
 	FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid
 	WHERE sections_fts MATCH ? AND s.collection = ? AND s.name >= ? AND s.name < ?
-	ORDER BY bm25(sections_fts, 0, %g, 0, 0, 0, %g, %g, %g, %g)
-		+ (CASE WHEN s.ord = 0 THEN %g ELSE %g END) * bm25(sections_fts, %g, 0, %g, %g, %g, 0, 0, 0, 0), s.name, s.ord
-	LIMIT ?`, w.Headings, w.Body, w.Heading, w.Idents, w.Code, p.LeadDoc, p.OtherDoc, w.Title, w.Questions,
-		w.Description, w.Hints)
+	ORDER BY bm25(sections_fts, 0, %g, 0, 0, 0, %g, %g, %g)
+		+ (CASE WHEN s.ord = 0 THEN %g ELSE %g END) * bm25(sections_fts, %g, 0, %g, %g, %g, 0, 0, 0), s.name, s.ord
+	LIMIT ?`, w.Headings, w.Body, w.Heading, w.Idents, p.LeadDoc, p.OtherDoc, w.Title, w.Questions, w.Description,
+		w.Hints)
 }
 
 // qExcerpt ist der Auszug eines Abschnitts zu einer Anfrage. Er wird nur für

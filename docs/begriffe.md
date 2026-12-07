@@ -717,14 +717,8 @@ Ausführlich: [`konzept.md`](konzept.md).
   `section`: eine Markdown-Überschrift samt Text bis zur nächsten Überschrift, außerhalb von
   Codeblöcken; Text vor der ersten Überschrift ist ein eigener Abschnitt. Er trägt die
   Überschrift, den Pfad der Überschriften darüber (`headings`) und einen **anchor**. Die
-  Zerlegung hat eine Fassung (`sections.Version`, seit Task 046 die 2, seit Task 052 die 3); ändert
-  sie sich, baut der Node seinen Suchindex neu.
-- **code list** (Liste „Code:“) — Liste von Code-Verweisen in einem **section**: eine Zeile, die
-  genau `Code:` ist, außerhalb von Codeblöcken, und direkt darunter Listenpunkte, wie die erzeugte
-  Code-Doku sie je Abschnitt trägt (Einträge `pfad:zeile`, wahlweise mit Symbol). Seit Task 052
-  trennt die Zerlegung sie vom Text (`sections.Section.Code`); der Suchindex hält sie in der
-  Spalte `code` mit eigenem Gewicht, `read` und der Text eines **hit** zeigen den Abschnitt
-  unverändert.
+  Zerlegung hat eine Fassung (`sections.Version`, seit Task 046 die 2); ändert sie sich, baut der
+  Node seinen Suchindex neu.
 - **anchor** (Anker) — Kennung eines **section** in seinem Dokument, eindeutig je Dokument,
   gebildet aus der Überschrift wie bei GitHub (klein, Leerzeichen zu `-`, Satzzeichen weg, bei
   Doppel `-1`, `-2`). Ein **hit** nennt ihn, `read` nimmt ihn als `section`; einen, den es nicht

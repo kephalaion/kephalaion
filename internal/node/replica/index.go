@@ -43,18 +43,15 @@ CREATE TABLE sections (
 CREATE INDEX sections_doc ON sections(doc_id);
 CREATE INDEX sections_name ON sections(collection, name);
 CREATE VIRTUAL TABLE sections_fts USING fts5(title, headings, questions, description, hints, body, heading, idents,
-  code, tokenize = 'porter unicode61');
+  tokenize = 'porter unicode61');
 `
 
 // Die Spalten von sections_fts (Fassung 2 der Zerlegung, Task 046): title,
 // questions, description und hints gehören dem Dokument und stehen an jedem
 // Abschnitt; headings sind die Überschriften über dem Abschnitt, heading
 // seine eigene, body sein Text, idents die Bezeichner aus Überschrift und
-// Text in zusätzlichen Formen (identIndexText). Seit Fassung 3 (Task 052)
-// stehen die Listen „Code:“ eines Abschnitts (sections.Section.Code) in der
-// Spalte code statt in body; idents nimmt sie weiter mit. Neue Spalten kommen
-// hinten dazu: Ein älteres Binary schreibt seine Spalten mit Namen und läuft
-// weiter.
+// Text in zusätzlichen Formen (identIndexText). Neue Spalten kommen hinten
+// dazu: Ein älteres Binary schreibt seine Spalten mit Namen und läuft weiter.
 
 // qIndexDrop entfernt den Index; ensureIndex legt ihn danach mit indexSchema
 // neu an, so folgt das Schema der Fassung der Zerlegung.
@@ -72,8 +69,8 @@ const qIndexStructure = `SELECT block FROM sections_fts_data WHERE id = 10`
 const (
 	qSecInsert = `INSERT INTO sections (doc_id, collection, name, ord, anchor, heading, headings, title, description)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	qFTSInsert = `INSERT INTO sections_fts (rowid, title, headings, questions, description, hints, body, heading, idents,
-		code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	qFTSInsert = `INSERT INTO sections_fts (rowid, title, headings, questions, description, hints, body, heading, idents)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	qFTSDeleteDoc  = `DELETE FROM sections_fts WHERE rowid IN (SELECT id FROM sections WHERE doc_id = ?)`
 	qSecDeleteDoc  = `DELETE FROM sections WHERE doc_id = ?`
 	qFTSDeleteOf   = `DELETE FROM sections_fts WHERE rowid IN (SELECT id FROM sections WHERE collection = ?)`
@@ -131,7 +128,7 @@ func reindexRow(ctx context.Context, tx *sql.Tx, row contract.Row) error {
 			parents = s.Headings[:len(s.Headings)-1]
 		}
 		if _, err := tx.ExecContext(ctx, qFTSInsert, id, d.Title, strings.Join(parents, "\n"), questions,
-			d.Description, hints, s.Text, s.Heading, identIndexText(s.Heading+"\n"+s.Body), s.Code); err != nil {
+			d.Description, hints, s.Body, s.Heading, identIndexText(s.Heading+"\n"+s.Body)); err != nil {
 			return fmt.Errorf("Index für %s schreiben: %w", row.Name, err)
 		}
 	}

@@ -134,36 +134,3 @@ func TestAnchor(t *testing.T) {
 		t.Error("Find leer")
 	}
 }
-
-// Die Listen „Code:“ (Task 052) stehen in Code, nicht in Text; Body und
-// Content bleiben, wie sie im Dokument stehen. Eine Zeile „Code:“ ohne Liste
-// oder in einem Codeblock bleibt Text, ebenso ein Abschnitt ohne Liste.
-func TestSplitCode(t *testing.T) {
-	in := "# Flow\nThe worker picks the job.\n\nCode:\n- `app/jobs.py:12` (`pick`) — picks.\n" +
-		"- `app/run.py:40` — runs\n  and reports.\n\nAfter the list.\n" +
-		"## Plain\nCode:\nnot a list\n" +
-		"## Fenced\n```\nCode:\n- not a reference\n```\n" +
-		"## None\nJust text.\n"
-	got := Split(in)
-	if len(got) != 4 {
-		t.Fatalf("Abschnitte: %+v", got)
-	}
-	flow := got[0]
-	if want := "The worker picks the job.\n\n\nAfter the list.\n"; flow.Text != want {
-		t.Errorf("Text %q, erwartet %q", flow.Text, want)
-	}
-	if want := "Code:\n- `app/jobs.py:12` (`pick`) — picks.\n- `app/run.py:40` — runs\n  and reports.\n"; flow.Code != want {
-		t.Errorf("Code %q, erwartet %q", flow.Code, want)
-	}
-	if !strings.Contains(flow.Body, "Code:\n- `app/jobs.py:12`") || !strings.Contains(flow.Content, "app/run.py:40") {
-		t.Errorf("Body oder Content ohne Liste: %+v", flow)
-	}
-	for _, s := range got[1:] {
-		if s.Code != "" || s.Text != s.Body {
-			t.Errorf("%s: Text %q, Code %q", s.Anchor, s.Text, s.Code)
-		}
-	}
-	if s := Split("Code:\n- `a.py:1`\n")[0]; s.Code != "Code:\n- `a.py:1`\n" || s.Text != "" {
-		t.Errorf("vor der ersten Überschrift: %+v", s)
-	}
-}
