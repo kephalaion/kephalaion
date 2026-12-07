@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -57,8 +58,13 @@ CREATE VIRTUAL TABLE sections_fts USING fts5(title, headings, questions, descrip
 const qIndexDrop = `DROP TABLE IF EXISTS sections_fts; DROP TABLE IF EXISTS sections`
 
 // qIndexOptimize legt die Segmente des Index zu einem zusammen: nach einem
-// Neubau, der sonst viele kleine hinterließe.
+// Neubau, der sonst viele kleine hinterließe, und nach einem Abgleich, der
+// den Index geändert hat (tidyIndex).
 const qIndexOptimize = `INSERT INTO sections_fts(sections_fts) VALUES('optimize')`
+
+// qIndexStructure liest die Strukturzeile von sections_fts: FTS5 hält sie
+// unter der rowid 10 in sections_fts_data, mit Zahl der Ebenen und Segmente.
+const qIndexStructure = `SELECT block FROM sections_fts_data WHERE id = 10`
 
 const (
 	qSecInsert = `INSERT INTO sections (doc_id, collection, name, ord, anchor, heading, headings, title, description)
@@ -205,6 +211,59 @@ func ensureIndex(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+// querier ist, was indexSegments zum Lesen braucht: *sql.DB, *sql.Conn
+// oder *sql.Tx.
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// indexSegments liefert die Zahl der Segmente von sections_fts aus ihrer
+// Strukturzeile (FTS5, fts5StructureDecode): vier Bytes Cookie, bei der
+// Fassung 2 vier Bytes Kennung, dann als Varint die Zahl der Ebenen und die
+// der Segmente. Ohne Strukturzeile (leerer, nie beschriebener Index) 0.
+// Jeder Schreibvorgang hinterlässt ein neues kleines Segment; FTS5 legt sie
+// nur stufenweise zusammen, so dass sich ohne Zusammenlegen Segmente und
+// alte Einträge sammeln und die Suche langsamer wird.
+func indexSegments(ctx context.Context, q querier) (int, error) {
+	var block []byte
+	err := q.QueryRowContext(ctx, qIndexStructure).Scan(&block)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("Struktur des Index lesen: %w", err)
+	}
+	if len(block) < 4 {
+		return 0, fmt.Errorf("Struktur des Index: %d Bytes", len(block))
+	}
+	b := block[4:]
+	if len(b) >= 4 && b[0] == 0xff && b[1] == 0 && b[2] == 0 && b[3] == 1 {
+		b = b[4:]
+	}
+	if _, n := ftsVarint(b); n > 0 {
+		if segs, m := ftsVarint(b[n:]); m > 0 {
+			return int(segs), nil
+		}
+	}
+	return 0, fmt.Errorf("Struktur des Index nicht lesbar")
+}
+
+// ftsVarint liest eine Varint wie SQLite: Gruppen zu sieben Bit, das hohe
+// Bit sagt, dass eine folgt; das neunte Byte zählt mit allen acht Bit. n ist
+// die Zahl der gelesenen Bytes, 0 bei zu kurzem Puffer.
+func ftsVarint(b []byte) (v uint64, n int) {
+	for i := 0; i < len(b) && i < 9; i++ {
+		if i == 8 {
+			return v<<8 | uint64(b[i]), 9
+		}
+		v = v<<7 | uint64(b[i]&0x7f)
+		if b[i]&0x80 == 0 {
+			return v, i + 1
+		}
+	}
+	return 0, 0
+}
+
 // identIndexText liefert die Bezeichner eines Textes in den Formen, die der
 // Tokenizer sonst nicht sähe: zusammengeschrieben (CACHE_FLUSH_LIMIT →
 // cacheflushlimit, so trifft der ganze Bezeichner) und in Teilwörtern
@@ -229,4 +288,44 @@ func identIndexText(text string) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// indexMaxSegments ist die Schwelle des Zusammenlegens (Task 051,
+// docs/indizierung.md, „Zusammenlegen nach dem Abgleich“): Hat sections_fts
+// nach einem Abgleich mehr Segmente, legt der Node sie zu einem zusammen.
+// Gemessen an einer Kopie der echten Replica kostet schon ein zweites,
+// kleines Segment die Suche fast das Dreifache; die Schwelle ist deshalb
+// eins, und jeder Abgleich, der den Index ändert, schließt mit optimize.
+const indexMaxSegments = 1
+
+// tidyIndex legt die Segmente von sections_fts zu einem zusammen (FTS5
+// optimize), wenn es mehr als indexMaxSegments sind; merged sagt, ob es das
+// tat. Der Abgleich ruft es nach seinen Seiten (syncHub), auch wenn keine Seite
+// den Index geändert hat: Segmente kommen nur durch Schreiben in den Index
+// dazu, ein Abgleich ohne Änderung findet also höchstens die Schwelle und tut
+// nichts — außer bei einer schon zerfallenen Replica, etwa von einem älteren
+// Binary, die er so einmal ganz zusammenlegt.
+//
+// Gezählt wird ohne Transaktion; erst über der Schwelle nimmt tidyIndex die
+// Schreibsperre, in einer eigenen Transaktion, die zuerst den Eintrag prüft
+// (checkOwner) und neu zählt. Lesen geht währenddessen weiter.
+func (r *Replica) tidyIndex(ctx context.Context) (merged bool, err error) {
+	n, err := indexSegments(ctx, r.db)
+	if err != nil || n <= indexMaxSegments {
+		return false, err
+	}
+	err = r.inTx(ctx, func(tx *sql.Tx) error {
+		if err := r.checkOwner(ctx, tx); err != nil {
+			return err
+		}
+		if n, err = indexSegments(ctx, tx); err != nil || n <= indexMaxSegments {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, qIndexOptimize); err != nil {
+			return fmt.Errorf("Index zusammenlegen: %w", err)
+		}
+		merged = true
+		return nil
+	})
+	return merged, err
 }

@@ -1,6 +1,7 @@
 package replica
 
 import (
+	"bytes"
 	"context"
 	"reflect"
 	"strconv"
@@ -193,5 +194,112 @@ func TestIndexColumns(t *testing.T) {
 	}
 	if got := col("heading", "keys"); !reflect.DeepEqual(got, []string{"keys"}) {
 		t.Errorf("nach Neubau: %v", got)
+	}
+}
+
+// segments liest die Zahl der Segmente von sections_fts.
+func segments(t *testing.T, r *Replica) int {
+	t.Helper()
+	n, err := indexSegments(context.Background(), r.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// Jede Seite, die den Index ändert, hinterlässt ein eigenes Segment in
+// sections_fts; apply allein legt sie nicht zusammen. Der Abgleich legt sie
+// danach über der Schwelle zusammen (tidyIndex), so bleibt ihre Zahl begrenzt
+// (Task 051, docs/indizierung.md, „Zusammenlegen nach dem Abgleich“).
+func TestIndexSegmentsBounded(t *testing.T) {
+	r := readReplica(t, 10, row("d0", "w", "docs/start.md", 1, 1, "# Start\nfirst words\n"))
+	for i := 0; i < 10; i++ {
+		applyRows(t, r, row("d"+strconv.Itoa(i%5), "w", "docs/page"+strconv.Itoa(i%5)+".md", int64(10+i), 1,
+			"# Page\nchanged text number "+strconv.Itoa(i)+"\n## More\nsecond section\n"))
+	}
+	if n := segments(t, r); n < 10 {
+		t.Errorf("apply allein: %d Segmente nach 10 Seiten, erwartet eines mehr je Seite", n)
+	}
+
+	e := newEnv(t, "a")
+	var got []int
+	for i := 0; i < 12; i++ {
+		id := e.hub.put("a", "docs/page"+strconv.Itoa(i)+".md", "# Page\nnew text number "+strconv.Itoa(i)+"\n")
+		e.ok()
+		e.hub.write(func(rev int64) {
+			e.hub.change(rev, id, func(row *contract.Row) { row.Content = str("# Page\nchanged " + strconv.Itoa(i) + "\n") })
+		})
+		e.ok()
+		got = append(got, segments(t, e.replica()))
+	}
+	for _, n := range got {
+		if n != indexMaxSegments {
+			t.Fatalf("Segmente nach jedem Abgleich: %v, erwartet je %d", got, indexMaxSegments)
+		}
+	}
+	if hits := matches(t, e.replica(), "changed"); hits != 12 {
+		t.Errorf("nach dem Zusammenlegen %d Treffer, erwartet 12", hits)
+	}
+}
+
+// fillSegments schreibt n Seiten mit je einem neuen Dokument (ab Nummer from)
+// direkt in die Replica, ohne Abgleich: n Segmente mehr, nichts
+// zusammengelegt.
+func fillSegments(t *testing.T, path string, from, n int) {
+	t.Helper()
+	r, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for i := from; i < from+n; i++ {
+		applyRows(t, r, row("x"+strconv.Itoa(i), "a", "docs/extra"+strconv.Itoa(i)+".md", int64(1000+i), 1,
+			"# Extra\nmore text "+strconv.Itoa(i)+"\n"))
+	}
+}
+
+// structure liest die Strukturzeile von sections_fts; jedes Zusammenlegen
+// schreibt sie neu.
+func structure(t *testing.T, r *Replica) []byte {
+	t.Helper()
+	var b []byte
+	if err := r.db.QueryRow(qIndexStructure).Scan(&b); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// Ein Abgleich ohne Änderung am Index legt nichts zusammen, solange die Zahl
+// der Segmente die Schwelle nicht übersteigt; eine zerfallene Replica über der
+// Schwelle legt er auch ohne Änderung einmal ganz zusammen.
+func TestIndexTidyWithoutChange(t *testing.T) {
+	e := newEnv(t, "a")
+	e.hub.put("a", "docs/guide.md", "# Guide\nsome words\n")
+	e.ok()
+	path := e.nodes.ReplicaPath("privat")
+	if n := segments(t, e.replica()); n != indexMaxSegments {
+		t.Fatalf("nach dem ersten Abgleich %d Segmente, erwartet %d", n, indexMaxSegments)
+	}
+	before := structure(t, e.replica())
+	if res := e.ok(); res.Pages != 1 || len(res.Collections) != 1 || res.Collections[0].Rows != 0 {
+		t.Fatalf("Abgleich ohne Änderung: %+v", res)
+	}
+	if after := structure(t, e.replica()); !bytes.Equal(before, after) {
+		t.Errorf("Abgleich ohne Änderung hat den Index angefasst: Struktur %x, vorher %x", after, before)
+	}
+	if merged, err := e.replica().tidyIndex(context.Background()); merged || err != nil {
+		t.Errorf("tidyIndex an der Schwelle: zusammengelegt %v, %v", merged, err)
+	}
+
+	fillSegments(t, path, 0, 3)
+	if n := segments(t, e.replica()); n <= indexMaxSegments {
+		t.Fatalf("zerfallen: %d Segmente, erwartet mehr als %d", n, indexMaxSegments)
+	}
+	e.ok()
+	if n := segments(t, e.replica()); n != 1 {
+		t.Errorf("zerfallene Replica nach dem Abgleich ohne Änderung: %d Segmente, erwartet 1", n)
+	}
+	if hits := matches(t, e.replica(), "more"); hits != 3 {
+		t.Errorf("nach dem Zusammenlegen %d Treffer, erwartet 3", hits)
 	}
 }

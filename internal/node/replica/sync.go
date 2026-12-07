@@ -432,7 +432,7 @@ func (p *progress) results() []CollectionResult {
 	return out
 }
 
-func (s *Syncer) syncHub(ctx context.Context, h store.Hub, hub contract.Hub, res *HubResult) error {
+func (s *Syncer) syncHub(ctx context.Context, h store.Hub, hub contract.Hub, res *HubResult) (err error) {
 	pageSize := s.PageSize
 	if pageSize <= 0 {
 		pageSize = contract.DefaultPageSize
@@ -456,6 +456,19 @@ func (s *Syncer) syncHub(ctx context.Context, h store.Hub, hub contract.Hub, res
 	defer func() {
 		if rep != nil {
 			_ = rep.Close()
+		}
+	}()
+	// Nach den Seiten, auch wenn der Abgleich mittendrin scheiterte: den
+	// Index über der Schwelle zusammenlegen (tidyIndex). Nicht, wenn die
+	// Replica inzwischen einem anderen Eintrag gehört oder ctx abgebrochen
+	// ist; ein Fehler dabei ist ein Fehler des Abgleichs, wenn er sonst
+	// keinen hat.
+	defer func() {
+		if rep == nil || ctx.Err() != nil || errors.Is(err, ErrChanged) || errors.Is(err, store.ErrEntryGone) {
+			return
+		}
+		if _, terr := rep.tidyIndex(ctx); terr != nil && err == nil && !errors.Is(terr, ErrChanged) {
+			err = terr
 		}
 	}()
 
