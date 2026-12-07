@@ -105,8 +105,10 @@ const (
 
 // codeParams sind die freien Parameter der Messung über Code (-code-params).
 type codeParams struct {
-	// Search sind die Parameter der Suche für B (und D-BC).
-	Search replica.SearchParams `json:"search"`
+	// DocSearch sind die Parameter der Suche für A über die Code-Doku
+	// (Standard: wie das Werkzeug search), Search die für B (und D-BC).
+	DocSearch replica.SearchParams `json:"doc_search"`
+	Search    replica.SearchParams `json:"search"`
 	// WeightVector und VectorDepth: die Vektorliste in D-BC.
 	WeightVector float64 `json:"weight_vector"`
 	VectorDepth  int     `json:"vector_depth"`
@@ -121,8 +123,8 @@ type codeParams struct {
 // defaultCodeParams sind die Startwerte: die Suche wie das Werkzeug, die
 // Vektorliste wie in Task 048 gestartet, A und C gleich gewichtet.
 func defaultCodeParams() codeParams {
-	return codeParams{Search: replica.DefaultSearchParams(), WeightVector: 1, VectorDepth: 50, ACWeightA: 1,
-		ACWeightC: 1, ACDepth: 50, ACRRFK: 1}
+	return codeParams{DocSearch: replica.DefaultSearchParams(), Search: replica.DefaultSearchParams(), WeightVector: 1,
+		VectorDepth: 50, ACWeightA: 1, ACWeightC: 1, ACDepth: 50, ACRRFK: 1}
 }
 
 // codeConfig sind die Angaben der Messung über Code.
@@ -752,8 +754,7 @@ type codeEval struct {
 func (e *codeEval) lists(ctx context.Context, q string, p codeParams, depth int) (map[string][]item, error) {
 	out := map[string][]item{}
 	// A: wie das Werkzeug search über die Code-Doku.
-	aHits, err := e.docR.Search(ctx, e.cfg.collection, e.cfg.prefix, []string{q}, max(depth, p.ACDepth),
-		replica.DefaultSearchParams())
+	aHits, err := e.docR.Search(ctx, e.cfg.collection, e.cfg.prefix, []string{q}, max(depth, p.ACDepth), p.DocSearch)
 	if err != nil {
 		return nil, err
 	}

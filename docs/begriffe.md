@@ -747,6 +747,11 @@ Ausführlich: [`konzept.md`](konzept.md).
   (k + Rang) und wird nach der Summe geordnet. **search** führt so die Teilanfragen (alle Begriffe,
   irgendeiner, nur Bezeichner) und die Formulierungen aus `queries` zusammen; weitere Listen,
   etwa die **vectorlist**, nimmt `replica.Search` in dieselbe Fusion auf (Task 048).
+- **near best** (zweiter Durchgang der Auswahl) — freier Parameter von **search** (Task 052,
+  `near_best` und `near_best_max` in `replica.SearchParams`): Über `max_hits_per_document` hinaus
+  nimmt die Liste bis zu `near_best_max` weitere **section**s eines Dokuments, deren Wert in der
+  **fusion** mindestens `near_best` mal so hoch ist wie der seines besten Abschnitts, an ihrem
+  Platz in der Fusion. `near_best` 0 schaltet ihn ab.
 - **goldset** (Goldset) — Testsatz für **search**: je Fall eine Frage, wahlweise die englische
   Anfrage eines Agenten, Sprache und die richtigen **section**s mit Grad. Liegt in einer
   Collection, nie im Repo; gemessen wird mit dem **searcheval**.

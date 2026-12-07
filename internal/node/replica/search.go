@@ -36,6 +36,14 @@ type SearchParams struct {
 	// MaxHitsPerDocument ist, wie viele Abschnitte eines Dokuments eine
 	// Liste höchstens trägt.
 	MaxHitsPerDocument int `json:"max_hits_per_document"`
+	// NearBest und NearBestMax sind der zweite Durchgang der Auswahl (Task
+	// 052): Über MaxHitsPerDocument hinaus nimmt die Liste noch bis zu
+	// NearBestMax weitere Abschnitte eines Dokuments, deren Wert in der
+	// Fusion mindestens NearBest mal so hoch ist wie der seines besten
+	// Abschnitts; sie stehen an ihrem Platz in der Fusion. NearBest 0 schaltet
+	// den zweiten Durchgang ab.
+	NearBest    float64 `json:"near_best"`
+	NearBestMax int     `json:"near_best_max"`
 	// StopWords: Füllwörter fallen aus der Anfrage, nie alle.
 	StopWords bool `json:"stop_words"`
 	// WeightAll, WeightAny und WeightIdent sind die Gewichte der
@@ -85,6 +93,8 @@ func DefaultSearchParams() SearchParams {
 		LeadDoc:            0.5,
 		OtherDoc:           0.5,
 		MaxHitsPerDocument: 1,
+		NearBest:           0,
+		NearBestMax:        1,
 		StopWords:          true,
 		WeightAll:          1,
 		WeightAny:          0.5,
@@ -145,8 +155,10 @@ func (h Hit) key() string { return h.Name + "#" + h.Anchor }
 // queries: je Formulierung die Teilanfragen aus parseQuery, jede eine Liste
 // nach bm25(), alle Listen aller Formulierungen zusammengeführt per
 // gewichteter RRF (fusion.RRF), die erste Formulierung mit p.FirstQuery.
-// Höchstens limit Treffer, von einem Dokument höchstens p.MaxHitsPerDocument.
-// Formulierungen ohne Wort zählen nicht.
+// Höchstens limit Treffer, von einem Dokument höchstens p.MaxHitsPerDocument
+// und dazu im zweiten Durchgang bis zu p.NearBestMax Abschnitte nahe an
+// seinem besten (p.NearBest, Wert in der Fusion). Formulierungen ohne Wort
+// zählen nicht.
 //
 // extra sind weitere Listen in derselben Fusion, etwa die der semantischen
 // Suche (Task 048): Schlüssel name#anchor nach Rang, mit eigenem Gewicht.
@@ -208,11 +220,16 @@ func (r *Replica) Search(ctx context.Context, collection, prefix string, queries
 			return nil, err
 		}
 	}
-	keys := fusion.RRF(p.RRFK, append(lists, extra...)...)
+	keys, score := fusion.RRFScores(p.RRFK, append(lists, extra...)...)
 	if p.IdentFirst && len(identKeys) > 0 {
 		sort.SliceStable(keys, func(i, j int) bool { return identKeys[keys[i]] && !identKeys[keys[j]] })
 	}
-	perDoc := map[string]int{}
+	// Erster Durchgang: je Dokument die besten MaxHitsPerDocument Abschnitte,
+	// in der Reihenfolge der Fusion; bestOf ist der Wert des besten. Zweiter
+	// Durchgang, im selben Lauf: Ein weiterer Abschnitt nahe am besten seines
+	// Dokuments bekommt seinen Platz, bis limit voll ist.
+	perDoc, nearDoc := map[string]int{}, map[string]int{}
+	bestOf := map[string]float64{}
 	for _, k := range keys {
 		if len(out) >= limit {
 			break
@@ -228,7 +245,12 @@ func (r *Replica) Search(ctx context.Context, collection, prefix string, queries
 			}
 		}
 		if perDoc[h.Name] >= p.MaxHitsPerDocument {
-			continue
+			if p.NearBest <= 0 || nearDoc[h.Name] >= p.NearBestMax || score[k] < p.NearBest*bestOf[h.Name] {
+				continue
+			}
+			nearDoc[h.Name]++
+		} else if perDoc[h.Name] == 0 {
+			bestOf[h.Name] = score[k]
 		}
 		perDoc[h.Name]++
 		excerpt, err := r.excerpt(ctx, h)

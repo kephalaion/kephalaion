@@ -1,6 +1,7 @@
 package fusion
 
 import (
+	"math"
 	"reflect"
 	"testing"
 )
@@ -25,5 +26,16 @@ func TestRRF(t *testing.T) {
 	}
 	if got := RRF(60); got == nil || len(got) != 0 {
 		t.Errorf("ohne Listen: %#v", got)
+	}
+}
+
+func TestRRFScores(t *testing.T) {
+	keys, score := RRFScores(1, List{Weight: 1, Keys: []string{"a", "b"}}, List{Weight: 0.5, Keys: []string{"b"}})
+	if want := []string{"b", "a"}; !reflect.DeepEqual(keys, want) {
+		t.Errorf("RRFScores = %v, erwartet %v", keys, want)
+	}
+	// a: 1/(1+1); b: 1/(1+2) + 0.5/(1+1).
+	if math.Abs(score["a"]-0.5) > 1e-12 || math.Abs(score["b"]-(1.0/3+0.25)) > 1e-12 {
+		t.Errorf("Summen %v", score)
 	}
 }

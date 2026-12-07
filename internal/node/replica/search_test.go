@@ -203,6 +203,73 @@ func TestSearchExtraLists(t *testing.T) {
 	}
 }
 
+// Zweiter Durchgang (Task 052): Aus ist NearBest 0, die Liste wie mit einem
+// Abschnitt je Dokument; sonst kommen bis zu NearBestMax weitere Abschnitte
+// eines Dokuments dazu, deren Wert nahe am besten liegt, an ihrem Platz in
+// der Fusion. Ein Wert über 1 lässt keinen zu.
+func TestSearchNearBest(t *testing.T) {
+	r := readReplica(t, 10,
+		row("d1", "w", "docs/a.md", 1, 1, "# Alpha\nreplica sync pages\n# Beta\nreplica sync\n"+
+			"# Gamma\nreplica sync and more\n# Delta\nonly words here\n"),
+		row("d2", "w", "docs/b.md", 2, 1, "# B\nreplica notes\n"),
+		row("d3", "w", "docs/c.md", 3, 1, "# C\nsync notes\n"),
+	)
+	ctx := context.Background()
+	q := []string{"replica sync"}
+	keys := func(p SearchParams) []string {
+		hits, err := r.Search(ctx, "w", "docs/", q, 10, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, h := range hits {
+			out = append(out, h.key())
+		}
+		return out
+	}
+	p := DefaultSearchParams()
+	base := keys(p)
+	if len(base) != 3 {
+		t.Fatalf("ein Abschnitt je Dokument: %v", base)
+	}
+	all := p
+	all.MaxHitsPerDocument = 10
+	full := keys(all)
+	// Mit kleiner Schwelle genau ein weiterer Abschnitt von a, und zwar sein
+	// zweitbester, in der Reihenfolge der vollen Liste.
+	near := p
+	near.NearBest, near.NearBestMax = 0.01, 1
+	got := keys(near)
+	var want []string
+	nA := 0
+	for _, k := range full {
+		if strings.HasPrefix(k, "docs/a.md#") {
+			if nA == 2 {
+				continue
+			}
+			nA++
+		}
+		want = append(want, k)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("zweiter Durchgang %v, erwartet %v (voll %v)", got, want, full)
+	}
+	near.NearBestMax = 2
+	if got := keys(near); len(got) != len(base)+2 {
+		t.Errorf("NearBestMax 2: %v", got)
+	}
+	near.NearBest = 1.5
+	if got := keys(near); !reflect.DeepEqual(got, base) {
+		t.Errorf("Schwelle über 1: %v, erwartet %v", got, base)
+	}
+	// limit gilt weiter.
+	near.NearBest = 0.01
+	hits, err := r.Search(ctx, "w", "docs/", q, 2, near)
+	if err != nil || len(hits) != 2 {
+		t.Errorf("limit: %v %v", hits, err)
+	}
+}
+
 // Die Felder des Dokuments heben mit LeadDoc den ersten Abschnitt, mit
 // OtherDoc die übrigen; ein Bezeichner trifft über seine Form in idents.
 func TestSearchLeadAndIdents(t *testing.T) {

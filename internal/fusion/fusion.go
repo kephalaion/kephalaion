@@ -22,6 +22,13 @@ type List struct {
 // Gleichstand nach dem besten Rang, dann nach dem Schlüssel. Listen mit
 // Gewicht 0 oder darunter zählen nicht.
 func RRF(k float64, lists ...List) []string {
+	keys, _ := RRFScores(k, lists...)
+	return keys
+}
+
+// RRFScores ist RRF samt der Summe je Schlüssel, etwa um Abschnitte nach
+// ihrem Abstand zum besten zu wählen.
+func RRFScores(k float64, lists ...List) ([]string, map[string]float64) {
 	score := map[string]float64{}
 	best := map[string]int{}
 	for _, l := range lists {
@@ -56,5 +63,5 @@ func RRF(k float64, lists ...List) []string {
 		}
 		return a < b
 	})
-	return out
+	return out, score
 }
