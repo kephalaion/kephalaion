@@ -270,6 +270,54 @@ func TestSearchNearBest(t *testing.T) {
 	}
 }
 
+// Die Listen „Code:“ (Task 052) stehen in der Spalte code mit eigenem
+// Gewicht: Ein Wort nur in der Liste trifft weiter, zählt aber nach
+// Weights.Code; der Text des Abschnitts bleibt, wie er im Dokument steht.
+func TestSearchCodeColumn(t *testing.T) {
+	r := readReplica(t, 10,
+		row("d1", "w", "docs/a.md", 1, 1, "# Worker\nThe worker takes jobs from the queue.\n\nCode:\n"+
+			"- `app/jobs.py:3` (`retry_job`) — retry with backoff.\n- `app/jobs.py:9` — retry limit.\n"),
+		row("d2", "w", "docs/b.md", 2, 1, "# Policy\nA failed job gets a retry after a pause, and the retry count is kept.\n"),
+	)
+	ctx := context.Background()
+	order := func(code float64) []string {
+		p := DefaultSearchParams()
+		p.Weights.Code = code
+		hits, err := r.Search(ctx, "w", "docs/", []string{"retry"}, 10, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, h := range hits {
+			out = append(out, h.Name)
+		}
+		return out
+	}
+	if got := order(0); !reflect.DeepEqual(got, []string{"docs/b.md", "docs/a.md"}) {
+		t.Errorf("Gewicht 0: %v", got)
+	}
+	if got := order(50); !reflect.DeepEqual(got, []string{"docs/a.md", "docs/b.md"}) {
+		t.Errorf("Gewicht 50: %v", got)
+	}
+	b := TextBudget{Hits: 2, Bytes: 4000}
+	hits, err := r.Search(ctx, "w", "docs/", []string{"retry"}, 10, DefaultSearchParams())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AttachText(ctx, "w", hits, &b); err != nil {
+		t.Fatal(err)
+	}
+	withList := false
+	for _, h := range hits {
+		if h.Name == "docs/a.md" && strings.Contains(h.Text, "Code:\n- `app/jobs.py:3`") {
+			withList = true
+		}
+	}
+	if !withList {
+		t.Errorf("Text ohne Liste: %+v", hits)
+	}
+}
+
 // Die Felder des Dokuments heben mit LeadDoc den ersten Abschnitt, mit
 // OtherDoc die übrigen; ein Bezeichner trifft über seine Form in idents.
 func TestSearchLeadAndIdents(t *testing.T) {

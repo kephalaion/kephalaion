@@ -19,7 +19,8 @@ import (
 // einem Dokument nimmt. Ändert sich etwas an Split oder Parse, steigt sie;
 // die Replica baut ihren Index dann neu. Fassung 2 (Task 046): eigene
 // Überschrift getrennt von denen darüber, Bezeichner zusätzlich aufgespalten.
-const Version = 2
+// Fassung 3 (Task 052): die Listen „Code:“ eigens (Section.Code).
+const Version = 3
 
 // Section ist ein Abschnitt eines Dokuments.
 type Section struct {
@@ -38,6 +39,12 @@ type Section struct {
 	// Überschrift; Body ohne sie.
 	Content string
 	Body    string
+	// Text ist Body ohne die Listen „Code:“, Code sind diese Listen (Task
+	// 052): eine Zeile „Code:“ außerhalb von Codeblöcken, gefolgt von einer
+	// Liste, wie die erzeugte Code-Doku sie je Abschnitt trägt (Verweise
+	// pfad:zeile). Ohne solche Liste ist Text gleich Body und Code leer.
+	Text string
+	Code string
 }
 
 // Doc ist ein Dokument, wie der Index es sieht: die Felder aus dem Kopf und
@@ -119,14 +126,18 @@ func Split(content string) []Section {
 	used := map[string]bool{}
 	flush := func() {
 		if cur == nil {
-			if strings.TrimSpace(buf.String()) != "" {
-				out = append(out, Section{Content: buf.String(), Body: buf.String()})
+			if strings.TrimSpace(buf.String()) == "" {
+				buf.Reset()
+				return
 			}
+			out = append(out, Section{Content: buf.String(), Body: buf.String()})
 		} else {
 			cur.Content += buf.String()
 			cur.Body = buf.String()
 			out = append(out, *cur)
 		}
+		last := &out[len(out)-1]
+		last.Text, last.Code = splitCode(last.Body)
 		buf.Reset()
 	}
 	fence := ""
@@ -164,6 +175,52 @@ func Split(content string) []Section {
 	}
 	flush()
 	return out
+}
+
+// codeLabel ist die Zeile, mit der eine Liste „Code:“ beginnt.
+const codeLabel = "Code:"
+
+// splitCode trennt die Listen „Code:“ vom Text eines Abschnitts: eine Zeile,
+// die ohne Leerraum am Rand genau „Code:“ ist, außerhalb von Codeblöcken,
+// und direkt darunter ein Listenpunkt (-, * oder +), samt allen folgenden
+// Listenpunkten und eingerückten Fortsetzungen bis zur ersten anderen Zeile.
+// Eine Zeile „Code:“ ohne Liste darunter bleibt Text.
+func splitCode(body string) (text, code string) {
+	lines := strings.SplitAfter(body, "\n")
+	var t, c strings.Builder
+	fence := ""
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		trimmed := strings.TrimRight(line, "\r\n")
+		if f, ok := fenceLine(trimmed, fence); ok {
+			fence = f
+			t.WriteString(line)
+			continue
+		}
+		if fence != "" || strings.TrimSpace(trimmed) != codeLabel || i+1 >= len(lines) || !listItem(lines[i+1]) {
+			t.WriteString(line)
+			continue
+		}
+		c.WriteString(line)
+		for i+1 < len(lines) && (listItem(lines[i+1]) || continuation(lines[i+1])) {
+			i++
+			c.WriteString(lines[i])
+		}
+	}
+	return t.String(), c.String()
+}
+
+// listItem erkennt einen Listenpunkt: höchstens drei Leerzeichen, dann -, *
+// oder + und ein Leerzeichen.
+func listItem(line string) bool {
+	t := strings.TrimLeft(line, " ")
+	return len(line)-len(t) <= 3 && len(t) >= 2 && strings.ContainsRune("-*+", rune(t[0])) && (t[1] == ' ' || t[1] == '\t')
+}
+
+// continuation erkennt die Fortsetzung eines Listenpunkts: eingerückt und
+// nicht leer.
+func continuation(line string) bool {
+	return (strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "\t")) && strings.TrimSpace(line) != ""
 }
 
 // fenceLine erkennt eine Zeile, die einen Codeblock öffnet oder schließt:
