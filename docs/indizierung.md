@@ -10,7 +10,8 @@ k-playbook gemeldet** (2026-10-16,
 `keph:/user/kamran/tasks/033-docs-index-und-suche.md`), nachgezogen am 2026-11-09 nach der
 Übergabe aus k-playbook (siehe „Entschieden am 2026-11-09“) und am 2026-11-10 bei der Prüfung des
 Tasks (siehe „Entschieden am 2026-11-10“); die Suche gemessen und verbessert am 2026-12-05 in
-Task 046 (siehe „Entschieden am 2026-12-05“). Was das Konzept betrifft, steht mit seinem Datum in
+Task 046 (siehe „Entschieden am 2026-12-05“); der Index nach dem Abgleich zusammengelegt seit
+Task 051 am 2026-12-07 (siehe „Zusammenlegen nach dem Abgleich“). Was das Konzept betrifft, steht mit seinem Datum in
 [`konzept.md`](konzept.md) („Indizierung“), der Vorgang `rebuild_docs` und der Code
 `generated_file` in [`vertrag.md`](vertrag.md). Begriffe nach [`begriffe.md`](begriffe.md).
 
@@ -357,7 +358,54 @@ Abgleich die Zeilen schreibt — er passt immer zur Revision, ohne zweiten Speic
   Überschrift) und `idents` (Formen der Bezeichner); `headings` hält nur die Überschriften
   darüber. `sections.Version` 2. Der Neubau verwirft die Tabellen des Index, legt sie neu an und
   schließt mit FTS5 `optimize` — ohne das zerfällt der Index in viele Segmente, und die Suche
-  wird um ein Vielfaches langsamer. Das Zusammenlegen im laufenden Abgleich ist offen.
+  wird um ein Vielfaches langsamer. Im laufenden Abgleich legt der Node seit Task 051 ebenso
+  zusammen (nächster Abschnitt).
+
+### Zusammenlegen nach dem Abgleich (entschieden am 2026-12-07)
+
+Gebaut in Task 051 (`keph:/user/kamran/tasks/051-suchindex-zusammenlegen.md`).
+
+- **Warum:** FTS5 schreibt jede Transaktion, die den Index ändert, als eigenes kleines
+  **Segment**; eine Änderung an einem Dokument lässt seine alten Einträge in älteren Segmenten
+  stehen, bis diese zusammengelegt werden. Von selbst legt FTS5 nur stufenweise zusammen
+  (`automerge` erst nach 64 geschriebenen Seiten, `crisismerge` ab 16 Segmenten einer Ebene).
+  Jede Anfrage durchsucht alle Segmente; schon ein zweites, kleines Segment kostete an einer
+  Kopie der echten Replica fast das Dreifache der Zeit. Die laufende Replica stand am 2026-12-07
+  bei 7 Segmenten und 1.258 Datenblöcken, nach `optimize` bei 1 und 711; 73 feste Anfragen
+  brauchten 137 s gegen 16,4 s, bei gleichen Top 10.
+- **Wie:** Nach jedem Abgleich (`syncHub`, nach den Seiten, auch wenn er mittendrin scheiterte)
+  zählt der Node die Segmente von `sections_fts` aus ihrer Strukturzeile (`indexSegments`, die
+  Zeile mit `id` 10 in `sections_fts_data`). Sind es mehr als eines (`indexMaxSegments`), legt
+  er sie in einer eigenen Transaktion mit FTS5 `optimize` zu einem zusammen (`tidyIndex`, prüft
+  zuerst den Eintrag wie jedes Schreiben). Segmente kommen nur durch Schreiben in den Index
+  dazu: Ein Abgleich ohne Änderung findet eines und tut nichts. Eine schon zerfallene Replica,
+  etwa aus einem älteren Binary, legt der erste Abgleich danach einmal ganz zusammen, auch ohne
+  Änderung. Lesen geht währenddessen weiter (WAL). Auch der erste Abgleich einer neuen Replica,
+  der viele Seiten schreibt, endet so mit einem Segment.
+- **Gemessen** an einer Kopie der echten Replica (`sections_fts` rund 5 MB, 1.976 Abschnitte),
+  ausgehend von der Kopie nach `optimize`, mit über `apply` nachgespielten Abgleichen; vorher
+  festgelegt waren die Last und die Obergrenze für die Zusatzzeit je Abgleich mit Änderungen
+  (Median 100 ms, höchstens 250 ms). Last N: 30 Abgleiche zu je 21 Dokumenten einer
+  Collection in einer Seite (wie eine Neuerzeugung der Code-Doku); Last E: 150 Abgleiche zu je
+  einem Dokument. Ohne Zusammenlegen zerfiel der Index sichtbar (N: 16 Segmente, Anfragen 14-mal
+  so lang wie nach `optimize`; E: 13 Segmente, 9-mal). Verworfen: `merge` mit begrenzter Arbeit
+  (8 bis 10 Segmente, 5- bis 8-mal so lang), `automerge` 2 und `crisismerge` 4 (7 bis 12
+  Segmente), `secure-delete` (8 Segmente, und `apply` einer Seite 1,9 s statt 0,14 s),
+  `optimize` erst über 4 Segmenten (am Ende von E 2 Segmente, 2,9-mal so lang). Die Zeit hängt
+  an der Zahl der Segmente, kaum an der Größe.
+- **Ergebnis** mit dem Verfahren des Nodes, gemessen nach den nachgespielten Abgleichen (nicht
+  gleich nach einem vollen Zusammenlegen): N 1 Segment, 18,5 s gegen 17,6 s nach `optimize`
+  (1,05-fach), Zusatzzeit je Abgleich im Median 64 ms, höchstens 91 ms; E 1 Segment, 16,9 s gegen
+  17,0 s, Zusatzzeit im Median 53 ms, höchstens 109 ms; je Anfrage dieselben Top 10. Das volle Zusammenlegen der zerfallenen
+  Kopie dauerte 75 bis 89 ms (7 → 1 Segment, 1.258 → 711 Datenblöcke), mit gleichen Top 10;
+  ein zweiter Aufruf tut nichts.
+- **Grenze:** `optimize` schreibt den ganzen Index neu; die Zusatzzeit wächst mit seiner Größe.
+  Wird der Index deutlich größer (etwa über 50 MB), ist zu prüfen, ob begrenzte Arbeit (`merge`
+  mit negativem Wert, über mehrere Abgleiche) die Zusatzzeit wieder unter die Obergrenze bringt.
+- **Tests:** `TestIndexSegmentsBounded` (apply allein hinterlässt ein Segment je Seite, der
+  Abgleich hält eines), `TestIndexTidyWithoutChange` (ohne Änderung bleibt die Struktur
+  unverändert; eine zerfallene Replica wird ohne Änderung zusammengelegt), gemessen an der Zahl
+  der Segmente, nicht an Zeiten.
 
 Verworfen oder zurückgestellt:
 
@@ -475,6 +523,18 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   Top 10 (Neutralität). Ein Code-Stück der Art `mapped` mit `targets` (Datei plus Symbol) ist eine
   **mapped chunk**: Es kommt wie jedes Stück in B und C, ist aber nie selbst Gold, sondern trifft wie
   ein Verweis der Doku die Datei bzw. das Symbol seiner Ziele; ohne Ziele trifft es nichts.
+
+- **Zusammenlegen messen (Task 051):** `internal/node/replica/mergeeval_test.go` hinter dem
+  Build-Tag `mergeeval`, an einer Kopie der Replica unter `/tmp/kephalaion-searcheval/` (wie
+  oben mit `sqlite3 <replica> ".backup <ziel>"`), etwa
+  `MERGEEVAL_DB=/tmp/kephalaion-searcheval/run.db MERGEEVAL_STEP=measure go test -tags mergeeval
+  -run TestMergeEval -v -timeout 0 ./internal/node/replica`. Schritte über `MERGEEVAL_STEP`:
+  `measure` (Segmente, Datenblöcke, Zeit der Anfragen aus dem Goldset der Kopie in
+  `MERGEEVAL_COLLECTION`, Top 10 nach `MERGEEVAL_OUT`), `optimize`, `full` (`tidyIndex` mit
+  Dauer) und `replay` (`MERGEEVAL_SYNCS` Abgleiche zu je `MERGEEVAL_DOCS` Dokumenten unter
+  `docs/` von `MERGEEVAL_REPLAY` über `apply`, danach das Verfahren `MERGEEVAL_METHOD`: `node`
+  wie der Node, zum Vergleich `none`, `optimize`, `merge:<n>`, `threshold:<n>`, `automerge:<n>`,
+  `crisismerge:<n>`, `securedelete`; je Abgleich die Zeit von `apply` und die Zusatzzeit).
 
 Regeln der Optimierschleife:
 

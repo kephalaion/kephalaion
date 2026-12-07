@@ -1,6 +1,6 @@
 # Fortschritt
 
-Stand: 2026-12-07 (Task 050 Code-Doku im neuen Format nachgemessen: Fragen zum Code 0,40 → 0,62, Suche über die Doku schlechter als erlaubt, Meldung an k-playbook angenommen; 2026-12-06: Task 049 Vektoren über Code ausgeführt: lohnen sich als Ergänzung der Suche über die Code-Doku, noch nicht gebaut; Release v0.7.1 mit Task 048, auf Wunsch des Nutzers als installierbarer Stand statt Dev-Build; Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
+Stand: 2026-12-07 (Task 051 Suchindex der Replica nach dem Abgleich zusammengelegt: Suche bleibt nach vielen Abgleichen so schnell wie nach `optimize`, Todo 33 erledigt, noch kein Release; Task 050 Code-Doku im neuen Format nachgemessen: Fragen zum Code 0,40 → 0,62, Suche über die Doku schlechter als erlaubt, Meldung an k-playbook angenommen; 2026-12-06: Task 049 Vektoren über Code ausgeführt: lohnen sich als Ergänzung der Suche über die Code-Doku, noch nicht gebaut; Release v0.7.1 mit Task 048, auf Wunsch des Nutzers als installierbarer Stand statt Dev-Build; Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
 Gewichte je Spalte, `queries`, Text der besten Abschnitte — Etappen 1–6 ausgeführt, Abnahme am
 Goldset erfüllt, mit `make dev-install` am Node; Rang und Text in einer neuen Sitzung sind
 Nacharbeit des Nutzers; 2026-11-26: Task 045 VS Code: der Baum zeigt ohne Einstellung nur die Collection des
@@ -472,6 +472,19 @@ ist Nacharbeit des Nutzers)
 
 ## In Arbeit
 
+- **Task 051 — Suchindex der Replica nach dem Abgleich zusammenlegen** (2026-12-07, Etappen
+  1–4 ausgeführt; `docs/indizierung.md`, „Zusammenlegen nach dem Abgleich“):
+  - nach jedem Abgleich zählt der Node die Segmente von `sections_fts` und legt sie mit FTS5
+    `optimize` zu einem zusammen, sobald es mehr als eines sind (`tidyIndex`); ohne Änderung
+    nichts, eine zerfallene Replica einmal ganz;
+  - gemessen an einer Kopie der echten Replica mit nachgespielten Abgleichen: ohne Zusammenlegen
+    9- bis 14-mal so lange Anfragen, mit dem Verfahren 1,05-fach, Zusatzzeit je Abgleich im
+    Median 53 bis 64 ms, höchstens 109 ms; volles Zusammenlegen 75 bis 89 ms; Top 10 gleich;
+  - Messprogramm `internal/node/replica/mergeeval_test.go` (Build-Tag `mergeeval`); Todo 33
+    erledigt;
+  - offen: Release (nur auf Wunsch); bei deutlich größerem Index die Zusatzzeit von `optimize`
+    prüfen.
+
 - **Task 050 — Code-Doku im neuen Format nachgemessen** (2026-12-07, Etappen 1–5 ausgeführt;
   `docs/konzept.md`, Stufe 5); kein Code geändert, die Zählregel des Messprogramms erkennt das
   neue Format:
@@ -536,8 +549,7 @@ ist Nacharbeit des Nutzers)
     `text`/`truncated` (`replica/text.go`); Beschreibung und `instructions.md` neu;
   - Endmessung: Hit@5/MRR aller Fragen im Wortlaut von 0,55/0,47 auf 0,73/0,65, auf dem
     Test-Split +0,10/+0,11; kein Paar unter dem Ausgangswert; `make dev-install` am 2026-12-05;
-  - offen: Probe in einer neuen Sitzung (siehe „Zu testen“); Todo 33 (Segmente von FTS5 im
-    laufenden Abgleich zusammenlegen); Release und Meldung an k-playbook zur Umstellung auf
+  - offen: Probe in einer neuen Sitzung (siehe „Zu testen“); Release und Meldung an k-playbook zur Umstellung auf
     `queries`.
 
 - **Task 045 (`045-vscode-baum-eigene-collection`) — VS Code: Baum zeigt ohne Einstellung nur

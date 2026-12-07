@@ -737,6 +737,11 @@ Ausführlich: [`konzept.md`](konzept.md).
   **fusion** zusammen; bis dahin verband der Node die Wörter mit `OR`. Antwort je Collection eine
   Liste `hits`, ohne Treffer ein Hinweis auf `docs/index.md`. Keine Treffer sind **index.md**,
   `docs/README.md` und **notice**.
+- **segment** (Segment) — ein Teil des FTS5-Index `sections_fts` der Replica: Jede
+  Transaktion, die den Index ändert, schreibt ein eigenes; eine Anfrage durchsucht alle. Nach
+  jedem Abgleich legt der Node sie zu einem zusammen, sobald es mehr als eines sind (Task 051,
+  `tidyIndex`; [`indizierung.md`](indizierung.md), „Zusammenlegen nach dem Abgleich“). Nicht zu
+  verwechseln mit dem Segment eines **name** (Pfadteil zwischen `/`).
 - **fusion** (Fusion, RRF) — Zusammenführen mehrerer Trefferlisten zu einer nach gewichteter
   Reciprocal Rank Fusion (Task 046, `internal/fusion`): Ein Eintrag bekommt je Liste Gewicht /
   (k + Rang) und wird nach der Summe geordnet. **search** führt so die Teilanfragen (alle Begriffe,

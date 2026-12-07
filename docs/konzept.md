@@ -1693,7 +1693,10 @@ zu langsam, wird am Index oder an der Suche gearbeitet, nicht an der Datenbank. 
   ganzen Index und schreibt ihn zurück; gemessen 48 ms je Dokument bei 640 Dokumenten, ein
   Import wächst quadratisch (`k-playbook/docs/knowledge-gate.md`, Abschnitt zu den
   Messungen). Ein Node zieht aber laufend Deltas nach. Ein Volltextindex in der Datenbank
-  (SQLite FTS5) ändert je Dokument nur dessen Zeilen.
+  (SQLite FTS5) ändert je Dokument nur dessen Zeilen. Damit die Suche schnell bleibt, legt der Node seit
+  Task 051 nach jedem Abgleich mit Änderungen die Segmente des Index zusammen; das schreibt
+  den Index einmal je Abgleich neu, gemessen 50 bis 90 ms im Median bei rund 5 MB
+  ([`indizierung.md`](indizierung.md), „Zusammenlegen nach dem Abgleich“).
 - **Lesen während des Abgleichs.** Der Node beantwortet viele Anfragen parallel, während er
   abgleicht. SQLite im WAL-Modus erlaubt viele Leser und einen Schreiber, ohne selbst gebaute
   Sperren.
