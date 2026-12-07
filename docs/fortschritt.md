@@ -1,6 +1,6 @@
 # Fortschritt
 
-Stand: 2026-12-07 (Task 051 Suchindex der Replica nach dem Abgleich zusammengelegt: Suche bleibt nach vielen Abgleichen so schnell wie nach `optimize`, Todo 33 erledigt, noch kein Release; Task 050 Code-Doku im neuen Format nachgemessen: Fragen zum Code 0,40 → 0,62, Suche über die Doku schlechter als erlaubt, Meldung an k-playbook angenommen; 2026-12-06: Task 049 Vektoren über Code ausgeführt: lohnen sich als Ergänzung der Suche über die Code-Doku, noch nicht gebaut; Release v0.7.1 mit Task 048, auf Wunsch des Nutzers als installierbarer Stand statt Dev-Build; Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
+Stand: 2026-12-07 (Task 052 Abschnittswahl der Suche gemessen: zweiter Durchgang und eigene Spalte für die Listen „Code:“ ohne neue Standardwerte, `near_best` als Parameter (aus); Task 051 Suchindex der Replica nach dem Abgleich zusammengelegt: Suche bleibt nach vielen Abgleichen so schnell wie nach `optimize`, Todo 33 erledigt, noch kein Release; Task 050 Code-Doku im neuen Format nachgemessen: Fragen zum Code 0,40 → 0,62, Suche über die Doku schlechter als erlaubt, Meldung an k-playbook angenommen; 2026-12-06: Task 049 Vektoren über Code ausgeführt: lohnen sich als Ergänzung der Suche über die Code-Doku, noch nicht gebaut; Release v0.7.1 mit Task 048, auf Wunsch des Nutzers als installierbarer Stand statt Dev-Build; Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
 Gewichte je Spalte, `queries`, Text der besten Abschnitte — Etappen 1–6 ausgeführt, Abnahme am
 Goldset erfüllt, mit `make dev-install` am Node; Rang und Text in einer neuen Sitzung sind
 Nacharbeit des Nutzers; 2026-11-26: Task 045 VS Code: der Baum zeigt ohne Einstellung nur die Collection des
@@ -471,6 +471,18 @@ ist Nacharbeit des Nutzers)
     v0.4.0 am 2026-11-10, der k-playbook-Sitzung gemeldet.
 
 ## In Arbeit
+
+- **Task 052 — Abschnittswahl der Suche für fein geschnittene Dokumente** (2026-12-07, Etappen
+  1–6 ausgeführt; `docs/indizierung.md`, „Suche messen“, und `docs/konzept.md`, Stufe 5):
+  - zweiter Durchgang der Auswahl gebaut: `near_best`/`near_best_max` in `replica.SearchParams`
+    (Standard aus, Ergebnis wie vorher), `fusion.RRFScores`; das Messprogramm gibt Weg A eigene
+    Suchparameter (`doc_search`);
+  - eigene Spalte für die Listen „Code:“ gebaut, gemessen und zurückgenommen (Listen wieder im
+    Text, Fassung der Zerlegung 2);
+  - gemessen an Doku- und Code-Goldset: Agentenanfrage und Wortlaut Hit@5/MRR 0,69/0,43 →
+    0,77/0,51, Wortlaut 0,67/0,60 → 0,67/0,61, Fragen zum Code 0,62 → 0,60; Kriterium
+    (höchstens −0,04 gegen die alte Fassung) von keiner Zeile gehalten, deshalb keine neuen
+    Standardwerte; Messbericht unter `keph:/results/2026-12-07-abschnittswahl/README.md`.
 
 - **Task 051 — Suchindex der Replica nach dem Abgleich zusammenlegen** (2026-12-07, Etappen
   1–4 ausgeführt; `docs/indizierung.md`, „Zusammenlegen nach dem Abgleich“):

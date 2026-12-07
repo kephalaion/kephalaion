@@ -513,8 +513,9 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   Verweise stehen in der Ausgabe. Ausgabe je Weg, Ebene (Datei, Symbol) und Gruppe Hit@1/3/5, MRR,
   Recall@5, die Abdeckung (Gold irgendwo in der Doku genannt, Obergrenze von A) und je Fall den
   ersten Rang je Weg; `-code-pool` schreibt die Top 10 aller Wege als Kandidaten je Fall für das
-  Vorlabel, `-code-params` die freien Parameter (Suche für B, Gewicht und Tiefe der Vektorliste,
-  Gewichte, Tiefe und k der RRF von A mit C).
+  Vorlabel, `-code-params` die freien Parameter (Suche für A als `doc_search`, Standard wie das
+  Werkzeug, seit Task 052; Suche für B, Gewicht und Tiefe der Vektorliste, Gewichte, Tiefe und k
+  der RRF von A mit C).
 - **Varianten der Doku und Zuordnungen (Task 049):** `-code-doc-variant <verzeichnis>` (nur unter
   `/tmp`) kopiert die Replica nach `<verzeichnis>.db`, ersetzt dort die gleichnamigen Dokumente
   unter `-path` durch die Markdown-Dateien des Verzeichnisses (neue Namen kommen hinzu) und baut den
@@ -535,6 +536,22 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   `docs/` von `MERGEEVAL_REPLAY` über `apply`, danach das Verfahren `MERGEEVAL_METHOD`: `node`
   wie der Node, zum Vergleich `none`, `optimize`, `merge:<n>`, `threshold:<n>`, `automerge:<n>`,
   `crisismerge:<n>`, `securedelete`; je Abgleich die Zeit von `apply` und die Zusatzzeit).
+
+- **Abschnittswahl (Task 052, 2026-12-07):** Für die fein geschnittene Code-Doku zwei Hebel
+  gemessen, an Doku- und Code-Goldset, alte gegen neue Fassung der Code-Doku auf derselben,
+  vorher mit FTS5 `optimize` zusammengelegten Kopie. (1) **near best**, der zweite Durchgang der
+  Auswahl: `near_best` und `near_best_max` in `replica.SearchParams` nehmen über
+  `max_hits_per_document` hinaus weitere Abschnitte eines Dokuments, deren Wert in der Fusion nahe
+  am besten des Dokuments liegt (`fusion.RRFScores`), an ihrem Platz; Standard aus. (2) Eine
+  eigene Spalte für die Listen „Code:“ der Code-Doku mit eigenem Gewicht. Beide heben die
+  deutschen Fälle mit Agentenanfrage (`multi`) um einen Fall bei Hit@5 und rund 0,08 bei MRR,
+  keiner hält das Kriterium „höchstens 0,04 unter der alten Fassung“ (`multi` MRR bleibt 0,07
+  darunter); schon ein kleines Gewicht der Listen kostet Fragen zum Code einen Treffer. Deshalb
+  keine neuen Standardwerte: `near_best` bleibt als Parameter (aus), die eigene Spalte ist
+  zurückgenommen, die Listen stehen im Text. Nebenbei belegt: FTS5-bm25 normiert über die Länge
+  der ganzen Zeile, eine abgespaltene Spalte mit dem Gewicht von `body` ändert keinen Rang, und die
+  Felder des Dokuments zählen bei kurzen Abschnitten mehr. Messbericht in der Collection unter
+  `results/2026-12-07-abschnittswahl/`.
 
 Regeln der Optimierschleife:
 

@@ -3102,6 +3102,14 @@ sie auf den allgemeinen aufsetzen oder in k-playbook bleiben:
    ein Nachbarabschnitt statt des richtigen. Der Ansatz für die Abschnittswahl im Dokument
    (siehe oben) bleibt damit der nächste Hebel. Messbericht unter
    `results/2026-12-07-code-doku-nachmessen/`.
+   **Abschnittswahl gemessen am 2026-12-07 (Task 052):** Ein zweiter Durchgang der Auswahl, der
+   weitere Abschnitte eines Dokuments nahe an seinem besten zulässt (`near_best`), und eine
+   eigene, leichter gewichtete Spalte für die Listen „Code:“ heben die Agentenanfrage mit
+   Wortlaut um einen Fall (Hit@5 0,69 → 0,77, MRR 0,43 → 0,51), lassen den Wortlaut bei Hit@5
+   gleich und halten Fragen zum Code über der Grenze (0,60 statt 0,62). Die Grenze von höchstens
+   −0,04 gegen die alte Fassung hält trotzdem keine Zeile (MRR −0,07); die Standardwerte bleiben,
+   `near_best` steht als Parameter bereit (aus), die eigene Spalte ist zurückgenommen. Die Suche
+   hängt damit nicht am Format der Listen. Messbericht unter `results/2026-12-07-abschnittswahl/`.
 
 ## Offene Punkte
 
