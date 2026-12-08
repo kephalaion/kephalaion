@@ -159,6 +159,24 @@ class AgentRunTest(unittest.TestCase):
                 json.dump({"cost_usd": cost}, f)
         self.assertAlmostEqual(agentrun.spent(root, ["3", "4"]), 1.75)
 
+    def test_run_json_atomic(self):
+        # Ein Lauf schreibt run.json über eine Temporärdatei und os.replace;
+        # liegt eine halb geschriebene Temporärdatei daneben, zählt spent sie nicht.
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        setup = dict(self.SETUP, root=root, claude="true")
+        out = os.path.join(root, "stage3", "m", "r1", "c1-S9")
+        info = agentrun.run_one(setup, "S9", "m", "Wo?", out, 1.0, timeout=30)
+        self.assertEqual(info["status"], "ok")
+        self.assertEqual(sorted(os.listdir(out)), ["run.json", "stderr.log", "stream.jsonl"])
+        with open(os.path.join(out, "run.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["status"], "ok")
+        with open(os.path.join(out, ".run-halb.tmp"), "w") as f:
+            f.write('{"cost_usd": 1')
+        agentrun.write_json_atomic(os.path.join(out, "run.json"), {"cost_usd": 0.25})
+        self.assertAlmostEqual(agentrun.spent(root, ["3"]), 0.25)
+        self.assertEqual(sorted(os.listdir(out)), [".run-halb.tmp", "run.json", "stderr.log", "stream.jsonl"])
+
 
 if __name__ == "__main__":
     unittest.main()

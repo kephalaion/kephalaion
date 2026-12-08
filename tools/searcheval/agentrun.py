@@ -32,6 +32,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -126,9 +127,25 @@ def run_one(setup, set_name, model, question, out_dir, budget, timeout=DEFAULT_T
     info = dict(meta or {}, set=set_name, model=model, status=status, wall_s=round(wall, 2),
                 started=time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(start)), command=cmd)
     info.update(summarize(stream))
-    with open(os.path.join(out_dir, "run.json"), "w", encoding="utf-8") as f:
-        json.dump(info, f, ensure_ascii=False, indent=1)
+    write_json_atomic(os.path.join(out_dir, "run.json"), info)
     return info
+
+
+def write_json_atomic(path, obj):
+    """Schreibt obj als JSON nach path, erst in eine Temporärdatei im selben
+    Verzeichnis, dann os.replace: Wer path liest (spent in einem anderen
+    Thread), sieht nie eine halb geschriebene Datei."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".run-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def run_dir(out_root, e):
