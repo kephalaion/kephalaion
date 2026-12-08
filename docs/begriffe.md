@@ -794,6 +794,10 @@ Ausführlich: [`konzept.md`](konzept.md).
   **searcheval** (Task 049): Text aus einer Zuordnung, etwa Begriffe der Oberfläche, mit den
   Code-Stellen (`targets`, Datei plus Symbol), auf die er zeigt. Nie selbst Gold; trifft wie ein
   Verweis der Doku über seine Ziele.
+- **tool set** (Werkzeugsatz) — im Versuch mit dem Agenten (Task 054) die Werkzeuge, die ein
+  isolierter Agent in einem Lauf bekommt, etwa nur Read, Grep und Glob oder dazu **search** und
+  `code_search` (Vektoren über **code chunk**s aus `searcheval -agent-mcp`) oder LSP. Steht in
+  einer Setup-Datei für `tools/searcheval/agentrun.py`; je Lauf genau ein Satz.
 - **list** — Werkzeug des Nodes: Inhalt eines Verzeichnisses aus der Replica, ohne Löschmarken
   und `SYSTEM:`-Namen; ohne `collection` die lesbaren Collections. Sortiert nach `name`,
   `created` oder `updated`, geblättert mit `limit` und `cursor`, gefiltert mit `mask`.

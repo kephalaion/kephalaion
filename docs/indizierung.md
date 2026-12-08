@@ -226,7 +226,8 @@ gewählt (siehe „Suche messen“). Ergänzt die Entscheidungen vom 2026-12-05.
   bleibt aber unter der alten. Das Kriterium des Tasks hält erst in der Zählung mit Nachbarn
   (Gold ist der Abschnitt des Treffers oder steht unter `also`). Sie ist eine obere Schranke: Sie
   setzt voraus, dass ein Agent den genannten Abschnitt liest, und rund sechs von zehn Treffern
-  nennen einen. Ob Agenten das tun, misst erst der Versuch mit einem Agenten (Workbench 003).
+  nennen einen. Ob Agenten das tun, ist nicht gemessen: Der Versuch mit dem Agenten (Task 054)
+  lief gegen einen Node ohne `also`.
 - **Index:** `sections.Version` 3 für die Tabelle `docs_fts`; `sections_fts` bleibt, wie sie ist.
   Der Node baut den Index beim nächsten Abgleich neu, auch wenn der nichts Neues bringt; bis
   dahin (etwa ohne Netz) ordnet die Suche wie vorher (`doc_fields` `section`).
@@ -643,6 +644,42 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   Code-Stücke (Weg B) bei den Werten davor: Mit der Dokumentzeile fiele sie von 23 auf 21 von
   45. Messbericht in der Collection unter `results/2026-12-08-doku-suche-verlust/`.
 
+- **Versuch mit dem Agenten (Task 054, 2026-12-08):** Statt der Suche mit der Frage im Wortlaut
+  beantwortet ein isolierter Agent (Claude Code headless, `claude -p`) jede Frage des Goldsets über
+  Code in einer Kopie des Repos, mit genau einem **tool set**: S1 Read, Grep, Glob; S2 dazu
+  `search` und `read` von Kephalaion, nur für eine Collection; S3 dazu `code_search`, Vektoren über
+  die **code chunk**s; S4 dazu LSP (Plugin `pyright-lsp`). Werkzeug im Messprogramm:
+  - `searcheval -agent-mcp` (Build-Tag `searcheval`) ist ein MCP-Server über stdio für den Agenten.
+    Mit `-agent-keph-url`, `-agent-keph-headers` (ein Befehl, der die Header als JSON ausgibt, wie
+    `headersHelper`; die Werte gibt der Server nie aus) und `-agent-keph-collection` bietet er
+    `search` und `read` des Nodes als Hülle an: `collection` fest, `read` nur unter `docs/` und
+    nicht mit `id`. Mit `-agent-chunks` (Code-Stücke als JSONL, mehrere mit Komma), `-embed-url`
+    und `-embed-model` bietet er `code_search`: Kosinus über alle Stücke, mehrere Formulierungen
+    über RRF wie `search`, die besten 10 mit Datei, Symbolpfad, Zeilen, Art und Auszug; Stücke der
+    Art `mapped` erscheinen mit ihren Zielen. `-agent-warm` bettet nur ein (Cache) und endet.
+  - `tools/searcheval/agentrun.py` (Python 3, Standardbibliothek) startet die Läufe: `run` für
+    einen, `batch` für einen Plan (JSONL: Fall, Satz, Modell, Wiederholung, Etappe), parallel,
+    überspringt Läufe mit Ergebnis und hält an, wenn die Summe von `total_cost_usd` der gezählten
+    Etappen `--cost-limit` erreicht (Code 3). Was ein Satz ist, steht in einer Setup-Datei (JSON,
+    nie im Repo): Arbeitsverzeichnis, Auftrag mit `{question}` und `{tools}`, je Satz Werkzeuge,
+    MCP-Konfiguration, Plugin-Verzeichnisse und `deny` — Regeln wie `Read(//pfad/**)` für
+    `--disallowedTools`. Isoliert wird mit `--setting-sources ""`, `--strict-mcp-config`,
+    `--tools`, `--allowedTools`, `--disallowedTools` und `--permission-mode dontAsk`; `dontAsk`
+    allein lässt Lesen außerhalb des Arbeitsverzeichnisses zu, erst die Regeln in `deny`
+    verhindern es (auch für Grep, Glob und relative Pfade). Je Lauf `stream.jsonl`, `stderr.log`,
+    `run.json`.
+  - `tools/searcheval/agenteval.py` wertet aus: liest die Antwort (Block `<answer>`, höchstens drei
+    Kandidaten „Datei | Symbolpfad | Zeile“), ordnet jeden Kandidaten einem Code-Stück zu (Symbolpfad,
+    sonst Zeile) und zählt nach der Zählregel von oben Hit@1 und Hit@3 auf Ebene Symbol und Datei;
+    prüft die Gültigkeit (verbotene Orte und Collections in den Argumenten der Aufrufe, auch
+    abgelehnte), zählt Aufrufe je Werkzeug, Tokens, Kosten und Zeit. Tests mit erfundenen Daten
+    in `make searcheval-test`.
+  Ergebnis auf den 45 Fragen zum Code (Sonnet, Gegenprobe Opus auf Test, Rauschen aus einer
+  Wiederholung): Der Agent mit Grep allein trifft Hit@3 Symbol 0,93; Doku-Suche ±0, Vektoren über
+  Code −0,02 bei −12 % Tokens, LSP +0,07 im Rauschen, ohne dass LSP die Gewinne bringt. Der Agent
+  ruft die zusätzlichen Werkzeuge selten auf. Vektoren über Code und LSP werden für Agenten nicht
+  gebaut. Messbericht in der Collection unter `results/2026-12-08-agent-code-werkzeuge/`.
+
 Regeln der Optimierschleife:
 
 1. Jede Änderung, die die Rangfolge ändern kann, wird vorher und nachher gemessen.
@@ -682,7 +719,7 @@ als „im Rauschen“.
 | Navigation (was liegt wo) | eine `README.md` über alles aus `/k-docs-index` | `index.md` je Verzeichnis (OKF) | Kephalaion |
 | Stichwort A–Z, Frage → Datei | Teil der `README.md` | entfällt | — |
 | Facetten `type`, `tags`, `status` | im Frontmatter, ungenutzt | entfallen (2026-11-09) | — |
-| Semantisch | nicht gebaut; am Goldset gemessen ohne Gewinn (Task 048, 2026-12-06) | Stufe 5, zurückgestellt | Kephalaion |
+| Semantisch | nicht gebaut; am Goldset gemessen ohne Gewinn (Task 048, 2026-12-06), über Code für Agenten ohne Gewinn (Task 054, 2026-12-08) | Stufe 5, zurückgestellt | Kephalaion |
 
 ## Was OKF festlegt
 

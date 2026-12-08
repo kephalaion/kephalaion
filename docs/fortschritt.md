@@ -1,6 +1,6 @@
 # Fortschritt
 
-Stand: 2026-12-08 (Task 053 Verlust der Doku-Suche: Felder des Dokuments aus einer eigenen Zeile je Dokument und ein weiterer Abschnitt im Treffer (`also`) als neue Standardwerte, Kriterium in der Zählung mit Nachbarn gehalten, streng weiter unter der alten Fassung, noch kein Release — nach dem Update jede laufende Sitzung neu starten (neues Feld `also`); 2026-12-07: Task 052 Abschnittswahl der Suche gemessen: zweiter Durchgang und eigene Spalte für die Listen „Code:“ ohne neue Standardwerte, `near_best` als Parameter (aus); Task 051 Suchindex der Replica nach dem Abgleich zusammengelegt: Suche bleibt nach vielen Abgleichen so schnell wie nach `optimize`, Todo 33 erledigt, noch kein Release; Task 050 Code-Doku im neuen Format nachgemessen: Fragen zum Code 0,40 → 0,62, Suche über die Doku schlechter als erlaubt, Meldung an k-playbook angenommen; 2026-12-06: Task 049 Vektoren über Code ausgeführt: lohnen sich als Ergänzung der Suche über die Code-Doku, noch nicht gebaut; Release v0.7.1 mit Task 048, auf Wunsch des Nutzers als installierbarer Stand statt Dev-Build; Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
+Stand: 2026-12-08 (Task 054 Versuch mit dem Agenten über Code ausgeführt: Grep allein trifft 0,93 Hit@3, Doku-Suche, Vektoren über Code und LSP ohne messbaren Gewinn, Vektoren über Code und LSP für Agenten nicht gebaut; Task 053 Verlust der Doku-Suche: Felder des Dokuments aus einer eigenen Zeile je Dokument und ein weiterer Abschnitt im Treffer (`also`) als neue Standardwerte, Kriterium in der Zählung mit Nachbarn gehalten, streng weiter unter der alten Fassung, noch kein Release — nach dem Update jede laufende Sitzung neu starten (neues Feld `also`); 2026-12-07: Task 052 Abschnittswahl der Suche gemessen: zweiter Durchgang und eigene Spalte für die Listen „Code:“ ohne neue Standardwerte, `near_best` als Parameter (aus); Task 051 Suchindex der Replica nach dem Abgleich zusammengelegt: Suche bleibt nach vielen Abgleichen so schnell wie nach `optimize`, Todo 33 erledigt, noch kein Release; Task 050 Code-Doku im neuen Format nachgemessen: Fragen zum Code 0,40 → 0,62, Suche über die Doku schlechter als erlaubt, Meldung an k-playbook angenommen; 2026-12-06: Task 049 Vektoren über Code ausgeführt: lohnen sich als Ergänzung der Suche über die Code-Doku, noch nicht gebaut; Release v0.7.1 mit Task 048, auf Wunsch des Nutzers als installierbarer Stand statt Dev-Build; Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
 Gewichte je Spalte, `queries`, Text der besten Abschnitte — Etappen 1–6 ausgeführt, Abnahme am
 Goldset erfüllt, mit `make dev-install` am Node; Rang und Text in einer neuen Sitzung sind
 Nacharbeit des Nutzers; 2026-11-26: Task 045 VS Code: der Baum zeigt ohne Einstellung nur die Collection des
@@ -471,6 +471,20 @@ ist Nacharbeit des Nutzers)
     v0.4.0 am 2026-11-10, der k-playbook-Sitzung gemeldet.
 
 ## In Arbeit
+
+- **Task 054 — Versuch mit dem Agenten: welche Werkzeuge bringen ihn zur richtigen
+  Code-Stelle** (2026-12-08, Etappen 1–7 ausgeführt; `docs/indizierung.md`, „Suche messen“,
+  `docs/konzept.md`, Stufe 5):
+  - `searcheval -agent-mcp` (Hülle für `search`/`read` auf eine Collection, `code_search` über
+    Code-Stücke), `tools/searcheval/agentrun.py` (isolierte Läufe mit `claude -p`, Kostengrenze)
+    und `agenteval.py` (Zählung, Gültigkeit), Tests mit erfundenen Daten;
+  - 295 Läufe auf den 45 Fragen zum Code, alle gültig, 14 USD Listenpreis: Hit@3 Symbol mit Grep
+    allein 0,93, mit Doku-Suche 0,93, mit Vektoren über Code 0,91, mit LSP 0,98 (im Rauschen,
+    nicht aus LSP-Aufrufen); keine Stufe spart 25 % Tokens oder Aufrufe; Opus auf Test
+    widerspricht nicht; Messbericht unter
+    `keph:/results/2026-12-08-agent-code-werkzeuge/README.md`;
+  - offen: ob Agenten den Abschnitt unter `also` lesen (gemessen gegen v0.7.1 ohne `also`);
+    ein schwereres Goldset für Agenten (Begriffe der Oberfläche), falls das Thema wiederkommt.
 
 - **Task 053 — Verlust der Doku-Suche nach der feiner geschnittenen Code-Doku beheben**
   (2026-12-08, Etappen 1–5 ausgeführt; `docs/indizierung.md`, „Entschieden am 2026-12-08“ und

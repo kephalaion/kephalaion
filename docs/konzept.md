@@ -3131,6 +3131,20 @@ sie auf den allgemeinen aufsetzen oder in k-playbook bleiben:
    Wortlaut −0,08 und −0,10, vorher −0,08 und −0,15). Die Zählung mit Nachbarn ist eine obere
    Schranke: Sie gilt nur, wenn ein Agent den genannten Abschnitt liest, und das misst erst der
    Versuch mit einem Agenten. Messbericht unter `results/2026-12-08-doku-suche-verlust/`.
+   **Versuch mit dem Agenten am 2026-12-08 (Task 054): Vektoren über Code und LSP werden für
+   Agenten nicht gebaut.** Ein isolierter Agent (Claude Code headless, Sonnet) beantwortete jede
+   der 45 Fragen zum Code in einer Kopie des Repos mit einem von vier **tool set**s: nur Read,
+   Grep und Glob; dazu `search` über die Code-Doku; dazu Vektoren über die Code-Stücke
+   (`code_search`); dazu LSP. Regel vorab: „lohnt“ ab +0,10 Hit@3 auf Ebene Symbol oder bei
+   gleicher Trefferquote mindestens 25 % weniger Tokens oder Aufrufe. Schon mit Grep allein trifft
+   der Agent 0,93; die Doku-Suche ändert nichts (±0, Tokens +14 %), Vektoren über Code −0,02 bei
+   −12 % Tokens und −20 % Aufrufen, LSP +0,07 und damit im Rauschen (Kipprate zwischen zwei
+   Läufen 0,08), ohne dass die Gewinne aus LSP-Aufrufen kommen. Eine Gegenprobe mit Opus auf dem
+   Test-Split widerspricht nicht. Der Agent ruft die zusätzlichen Werkzeuge selten auf und
+   ersetzt die Vektoren durch eigene Muster und Nachlesen. Das Ergebnis aus Task 049 gilt weiter
+   für eine Suche ohne Agenten; für Agenten mit Grep ist das Goldset nahe an der Decke, schwerere
+   Fragen (Begriffe der Oberfläche) bleiben der Rest. Gemessen gegen Node v0.7.1, also ohne
+   `also`. Messbericht unter `results/2026-12-08-agent-code-werkzeuge/`.
 
 ## Offene Punkte
 
