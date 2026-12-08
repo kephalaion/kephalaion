@@ -208,7 +208,25 @@ func main() {
 	flag.StringVar(&cc.docVariant, "code-doc-variant", "",
 		"Dokumente, die in einer Kopie der Replica (<verzeichnis>.db) die Code-Doku ersetzen (nur unter /tmp)")
 	flag.StringVar(&cc.pool, "code-pool", "", "Kandidaten je Fall aus den Top-Listen aller Wege als JSONL schreiben")
+	var ac agentConfig
+	agentMCP := flag.Bool("agent-mcp", false, "Server für den Versuch mit dem Agenten (MCP über stdio): search/read als Hülle, code_search")
+	flag.BoolVar(&ac.warm, "agent-warm", false, "nur die Stücke für code_search einbetten (Cache) und enden")
+	agentChunks := flag.String("agent-chunks", "", "code_search: Code-Stücke als JSONL, mehrere Dateien mit Komma")
+	flag.StringVar(&ac.kephURL, "agent-keph-url", "", "Hülle: MCP-Endpunkt des Nodes; ohne: kein search/read")
+	flag.StringVar(&ac.kephHeaders, "agent-keph-headers", "", "Hülle: Befehl, der die Header als JSON ausgibt (wie headersHelper)")
+	flag.StringVar(&ac.kephCollection, "agent-keph-collection", "", "Hülle: die einzige zugelassene Collection (<hub>:<collection>)")
 	flag.Parse()
+	if *agentMCP || ac.warm {
+		if *agentChunks != "" {
+			ac.chunks = strings.Split(*agentChunks, ",")
+		}
+		ac.embed = ec
+		if err := runAgent(ac); err != nil {
+			fmt.Fprintln(os.Stderr, "searcheval:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if cc.chunks != "" {
 		cc.db, cc.collection, cc.prefix, cc.split, cc.limit, cc.out = *dbPath, *collection, *path, *split, *limit, *out
 		cc.embed, cc.embedTiming = ec, *embedTiming
