@@ -408,7 +408,10 @@ Abgleich die Zeilen schreibt — er passt immer zur Revision, ohne zweiten Speic
   an `sections_fts` ändert sich nichts. Eine Replica der Fassung 2 bekommt die Tabelle mit dem
   nächsten Abgleich (`apply` läuft je Antwort des Hubs, auch ohne Zeilen), sonst beim Leeren
   oder Zusammenlegen; bis dahin fragt die Suche sie nicht (`hasDocumentRows`) und ordnet wie
-  vorher.
+  vorher. Maßgeblich ist dabei die Fassung in `db_info`, nicht die Tabelle allein: Läuft nach
+  einem Binary der Fassung 3 noch einmal eines der Fassung 2, baut es `sections` und
+  `sections_fts` neu, lässt `docs_fts` stehen und schreibt Fassung 2 — die Dokumentzeilen sind
+  dann veraltet, und die Suche fragt sie bis zum Neubau ebenfalls nicht.
 
 ### Zusammenlegen nach dem Abgleich (entschieden am 2026-12-07)
 

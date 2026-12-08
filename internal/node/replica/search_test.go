@@ -479,6 +479,71 @@ func TestSearchDocFields(t *testing.T) {
 	}
 }
 
+// Ein Index, den ein Binary der Fassung 2 zurückgebaut hat (etwa ein älteres
+// Release nach einem Dev-Build): Es baut sections und sections_fts neu, kennt
+// docs_fts nicht, lässt die Tabelle stehen und schreibt Fassung 2. Die
+// Dokumentzeilen sind danach veraltet — hier trägt eine noch den alten Titel,
+// an der id eines Abschnitts, den es nicht mehr gibt. Die Suche fragt sie
+// dann nicht und ordnet wie DocFieldsSection, bis der nächste Abgleich den
+// Index neu baut.
+func TestSearchDocFieldsOlderIndex(t *testing.T) {
+	long := strings.Repeat("Plain filler words that say nothing about the matter at hand. ", 40)
+	body := "# Overview\nGeneral text.\n## Details\n" + long + "\n## Purpose\nShort.\n"
+	r := readReplica(t, 10,
+		row("d1", "w", "docs/rotation.md", 1, 1, "---\ntitle: Token rotation\n---\n"+body),
+		row("d2", "w", "docs/other.md", 2, 1, "---\ntitle: Other\n---\n# Other\nA note on logs.\n"),
+		row("d3", "w", "docs/start.md", 3, 1, "# Start\nHow to start the service.\n"),
+	)
+	ctx := context.Background()
+	order := func(mode string) []string {
+		t.Helper()
+		p := DefaultSearchParams()
+		p.DocFields, p.MaxHitsPerDocument = mode, 3
+		hits, err := r.Search(ctx, "w", "docs/", []string{"renewal"}, 10, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, h := range hits {
+			out = append(out, h.Name+"#"+h.Anchor)
+		}
+		return out
+	}
+	// Das ältere Binary: Die Tabelle der Dokumentzeilen bleibt, wie sie war;
+	// der Index entsteht neu, und das Dokument bekommt einen neuen Titel.
+	if _, err := r.db.Exec(`ALTER TABLE docs_fts RENAME TO docs_fts_kept; UPDATE db_info SET value = '2' WHERE key = ?`,
+		KeySectionsVersion); err != nil {
+		t.Fatal(err)
+	}
+	applyRows(t, r, row("d1", "w", "docs/rotation.md", 11, 1, "---\ntitle: Key renewal\n---\n"+body))
+	if _, err := r.db.Exec(`DROP TABLE docs_fts; ALTER TABLE docs_fts_kept RENAME TO docs_fts;
+		UPDATE db_info SET value = '2' WHERE key = ?`, KeySectionsVersion); err != nil {
+		t.Fatal(err)
+	}
+	var stale, current int
+	if err := r.db.QueryRow(`SELECT (SELECT COUNT(*) FROM docs_fts WHERE docs_fts MATCH 'title : token'),
+		(SELECT COUNT(*) FROM docs_fts WHERE docs_fts MATCH 'title : renewal')`).Scan(&stale, &current); err != nil ||
+		stale != 1 || current != 0 {
+		t.Fatalf("Dokumentzeilen des älteren Index: alter Titel %d, neuer Titel %d, %v", stale, current, err)
+	}
+	// Der Begriff steht nur im neuen Titel: Aus der Zeile des Abschnitts
+	// bekommt der kurze Abschnitt mehr als der lange.
+	bySection := []string{"docs/rotation.md#overview", "docs/rotation.md#purpose", "docs/rotation.md#details"}
+	if got := order(DocFieldsSection); !reflect.DeepEqual(got, bySection) {
+		t.Fatalf("doc_fields section: %v, erwartet %v", got, bySection)
+	}
+	if got := order(DocFieldsDocument); !reflect.DeepEqual(got, bySection) {
+		t.Errorf("doc_fields document auf dem älteren Index: %v, erwartet %v", got, bySection)
+	}
+	// Der nächste Abgleich baut den Index neu; danach zählt die Dokumentzeile,
+	// in jedem Abschnitt gleich.
+	applyRows(t, r)
+	same := []string{"docs/rotation.md#overview", "docs/rotation.md#details", "docs/rotation.md#purpose"}
+	if got := order(DocFieldsDocument); !reflect.DeepEqual(got, same) {
+		t.Errorf("doc_fields document nach dem Neubau: %v, erwartet %v", got, same)
+	}
+}
+
 // Text der besten Treffer: wie read mit section, ohne Anker der Text vor
 // der ersten Überschrift; das Budget zählt Treffer und Bytes, ein zu langer
 // Text endet an einer Zeilengrenze.

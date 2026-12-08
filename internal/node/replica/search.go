@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/kephalaion/kephalaion/internal/fusion"
+	"github.com/kephalaion/kephalaion/internal/sections"
 )
 
 // Suche im Volltextindex über docs/ (Task 033, Task 046, index.go): FTS5 mit
@@ -40,9 +42,9 @@ type SearchParams struct {
 	// nimmt den Rang der Dokumentzeile (docs_fts), in der nur die Felder
 	// stehen; er ist in jedem Abschnitt des Dokuments gleich. Welche
 	// Abschnitte eine Teilanfrage trifft, ändert keiner der Werte.
-	// Leer gilt als DocFieldsSection. Hat der Index die Dokumentzeilen noch
-	// nicht (Replica aus Fassung 2 vor dem nächsten Schreiben), ordnet
-	// DocFieldsDocument wie DocFieldsSection.
+	// Leer gilt als DocFieldsSection. Steht der Index nicht auf der Fassung
+	// dieses Binarys (Replica aus Fassung 2 vor dem nächsten Schreiben, mit
+	// oder ohne docs_fts), ordnet DocFieldsDocument wie DocFieldsSection.
 	DocFields string `json:"doc_fields"`
 	// MaxHitsPerDocument ist, wie viele Abschnitte eines Dokuments eine
 	// Liste höchstens trägt.
@@ -358,16 +360,24 @@ func (r *Replica) Search(ctx context.Context, collection, prefix string, queries
 	return out, nil
 }
 
-// qHasDocumentRows fragt, ob der Index die Dokumentzeilen hat (docs_fts).
-const qHasDocumentRows = `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'docs_fts'`
+// qHasDocumentRows fragt, ob der Index die Dokumentzeilen hat: Die Tabelle
+// docs_fts gibt es, und die Fassung der Zerlegung in db_info ist die
+// übergebene.
+const qHasDocumentRows = `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'docs_fts'
+	AND (SELECT value FROM db_info WHERE key = ?) = ?`
 
-// hasDocumentRows sagt, ob der Index die Dokumentzeilen schon hat. Eine
-// Replica aus der Fassung 2 der Zerlegung bekommt sie erst mit dem nächsten
-// Schreiben (ensureIndex); bis dahin ordnet die Suche mit DocFieldsSection,
-// statt an der fehlenden Tabelle zu scheitern.
+// hasDocumentRows sagt, ob der Index die Dokumentzeilen hat und sie zu ihm
+// passen: Er steht auf der Fassung dieses Binarys, wie ensureIndex sie prüft.
+// Eine Replica aus der Fassung 2 der Zerlegung bekommt die Tabelle erst mit
+// dem nächsten Schreiben (ensureIndex). Die Tabelle allein sagt es nicht: Ein
+// Binary der Fassung 2, das nach einem der Fassung 3 läuft, baut sections und
+// sections_fts neu, lässt docs_fts stehen und schreibt Fassung 2 — die
+// Dokumentzeilen sind dann veraltet. In beiden Fällen ordnet die Suche bis
+// zum Neubau mit DocFieldsSection.
 func (r *Replica) hasDocumentRows(ctx context.Context) (bool, error) {
 	var n int
-	if err := r.db.QueryRowContext(ctx, qHasDocumentRows).Scan(&n); err != nil {
+	if err := r.db.QueryRowContext(ctx, qHasDocumentRows, KeySectionsVersion, strconv.Itoa(sections.Version)).Scan(
+		&n); err != nil {
 		return false, fmt.Errorf("Suche: Index lesen: %w", err)
 	}
 	return n > 0, nil
