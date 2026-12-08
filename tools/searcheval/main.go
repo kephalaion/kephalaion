@@ -31,6 +31,8 @@ import (
 	"strings"
 
 	"github.com/kephalaion/kephalaion/internal/fusion"
+	"github.com/kephalaion/kephalaion/internal/ident"
+	"github.com/kephalaion/kephalaion/internal/node/mcpnode"
 	"github.com/kephalaion/kephalaion/internal/node/replica"
 )
 
@@ -64,16 +66,23 @@ func (c goldCase) has(flag string) bool {
 // result ist das Ergebnis eines Falls in einer Variante; -out schreibt die
 // Liste, -baseline liest sie.
 type result struct {
-	ID         string   `json:"id"`
-	Lang       string   `json:"lang"`
-	Variant    string   `json:"variant"`
-	Split      string   `json:"split"`
-	Unanswered bool     `json:"unanswered,omitempty"`
-	FirstRank  int      `json:"first_rank"` // 0: kein Gold-Abschnitt unter den Treffern
-	Recall5    float64  `json:"recall5"`
-	TextOK     bool     `json:"text_ok"` // ein Gold-Abschnitt unter den Treffern mit Text, ungekürzt
-	TextBytes  int      `json:"text_bytes"`
-	Top        []string `json:"top"`
+	ID         string `json:"id"`
+	Lang       string `json:"lang"`
+	Variant    string `json:"variant"`
+	Split      string `json:"split"`
+	Unanswered bool   `json:"unanswered,omitempty"`
+	FirstRank  int    `json:"first_rank"` // 0: kein Gold-Abschnitt unter den Treffern
+	// FirstRankN ist FirstRank in der Zählung mit Nachbarn (Task 053): Ein
+	// Treffer zählt auch, wenn einer seiner weiteren Abschnitte (also) Gold
+	// ist. Ohne also gleich FirstRank.
+	FirstRankN int     `json:"first_rank_n"`
+	Recall5    float64 `json:"recall5"`
+	TextOK     bool    `json:"text_ok"` // ein Gold-Abschnitt unter den Treffern mit Text, ungekürzt
+	TextBytes  int     `json:"text_bytes"`
+	// AnswerBytes ist die Länge der Antwort von search als JSON, gebaut mit
+	// dem Code des Werkzeugs (answerBytes).
+	AnswerBytes int      `json:"answer_bytes"`
+	Top         []string `json:"top"`
 }
 
 func (r result) key() string { return r.ID + "/" + r.Variant }
@@ -327,7 +336,14 @@ func run(goldPath, goldCollection, goldName, dbPath, paramsPath, baselinePath, o
 	fmt.Printf("Split: %s, Collection %s, Pfad %s, Top %d, Text bei %d Treffern, höchstens %d Tokens\n\n", cfg.split,
 		cfg.collection, cfg.prefix, cfg.limit, cfg.textHits, cfg.maxTokens)
 	textSummary(os.Stdout, res)
+	answerSummary(os.Stdout, res, base)
 	report(os.Stdout, res, base)
+	if p.Also > 0 {
+		fmt.Println("\nZählung mit Nachbarn (also): Hit@1/3/5 und MRR zählen einen Treffer auch, wenn einer seiner weiteren " +
+			"Abschnitte Gold ist; Recall@5 und Text wie oben.")
+		fmt.Println()
+		report(os.Stdout, withNeighbors(res), withNeighbors(base))
+	}
 	if out != "" {
 		b, _ := json.MarshalIndent(res, "", " ")
 		if err := os.WriteFile(out, b, 0o600); err != nil {
@@ -487,10 +503,16 @@ func (e evaluator) evaluate(ctx context.Context, p params) ([]result, error) {
 			}
 			rs := result{ID: c.ID, Lang: c.Lang, Variant: variant, Split: sp, Unanswered: c.has("unanswered"), Top: []string{}}
 			found5 := 0
+			if rs.AnswerBytes, err = answerBytes(e.cfg.collection, hits); err != nil {
+				return err
+			}
 			for i, h := range hits {
 				k := h.Name + "#" + h.Anchor
 				rs.Top = append(rs.Top, k)
 				rs.TextBytes += len(h.Text)
+				if rs.FirstRankN == 0 && (g[k] || alsoGold(h, g)) {
+					rs.FirstRankN = i + 1
+				}
 				if !g[k] {
 					continue
 				}
@@ -524,6 +546,82 @@ func (e evaluator) evaluate(ctx context.Context, p params) ([]result, error) {
 		}
 	}
 	return res, nil
+}
+
+// alsoGold sagt, ob einer der weiteren Abschnitte eines Treffers Gold ist.
+func alsoGold(h replica.Hit, g map[string]bool) bool {
+	for _, a := range h.Also {
+		if g[h.Name+"#"+a.Anchor] {
+			return true
+		}
+	}
+	return false
+}
+
+// answerHub steht in der Adresse der gemessenen Antwort für den Hub: Die
+// Kopie einer Replica kennt seinen Namen nicht. In jeder Antwort gleich lang.
+const answerHub = "hub"
+
+// answerBytes ist die Länge der Antwort, die das Werkzeug search für diese
+// Treffer einer Collection gäbe, als JSON: gebaut mit dem Code des Werkzeugs
+// (mcpnode.SearchResultOf, mcpnode.SearchOutputOf), nicht nachgebaut. Ohne
+// Treffer die Antwort mit dem Hinweis.
+func answerBytes(collection string, hits []replica.Hit) (int, error) {
+	out := mcpnode.SearchOutputOf()
+	if len(hits) > 0 {
+		out = mcpnode.SearchOutputOf(mcpnode.SearchResultOf(ident.Address(answerHub, collection), hits))
+	}
+	b, err := json.Marshal(out)
+	return len(b), err
+}
+
+// withNeighbors sind die Ergebnisse in der Zählung mit Nachbarn: der erste
+// Rang ist FirstRankN. Ein Ergebnis aus einem Lauf vor Task 053 kennt das Feld
+// nicht und bleibt, wie es ist.
+func withNeighbors(res []result) []result {
+	if res == nil {
+		return nil
+	}
+	out := make([]result, len(res))
+	for i, x := range res {
+		if x.FirstRankN > 0 {
+			x.FirstRank = x.FirstRankN
+		}
+		out[i] = x
+	}
+	return out
+}
+
+// answerVariants sind die Varianten, über die die Länge der Antwort
+// summiert wird.
+var answerVariants = map[string]bool{variantQuestion: true, variantMulti: true}
+
+// answerSummary nennt die Länge der Antworten: die Summe der Bytes über
+// question und multi, und mit base (ein Lauf mit denselben Fällen, etwa ohne
+// also) das Verhältnis zu dessen Summe.
+func answerSummary(w io.Writer, res, base []result) {
+	sum := func(rs []result, only map[string]bool) (bytes, n int) {
+		for _, x := range rs {
+			if answerVariants[x.Variant] && (only == nil || only[x.key()]) {
+				bytes += x.AnswerBytes
+				n++
+			}
+		}
+		return bytes, n
+	}
+	cur, n := sum(res, nil)
+	if n == 0 {
+		return
+	}
+	fmt.Fprintf(w, "Antwort: %d Bytes JSON über %d Antworten (question und multi), im Mittel %d", cur, n, cur/n)
+	keys := map[string]bool{}
+	for _, x := range res {
+		keys[x.key()] = true
+	}
+	if old, m := sum(base, keys); m == n && old > 0 {
+		fmt.Fprintf(w, "; Ausgangswert %d Bytes, Verhältnis %.4f", old, float64(cur)/float64(old))
+	}
+	fmt.Fprint(w, "\n\n")
 }
 
 // pair ist ein Paar aus Gruppe und Variante, wie es der Bericht nennt.

@@ -54,6 +54,12 @@ type SearchParams struct {
 	// den zweiten Durchgang ab.
 	NearBest    float64 `json:"near_best"`
 	NearBestMax int     `json:"near_best_max"`
+	// Also und AlsoMax (Task 053): Ein Treffer nennt bis zu AlsoMax weitere
+	// Abschnitte seines Dokuments, deren Wert in der Fusion mindestens Also
+	// mal so hoch ist wie seiner (Hit.Also). Sie belegen keinen Platz, die
+	// Rangfolge bleibt. Also 0 schaltet es ab.
+	Also    float64 `json:"also"`
+	AlsoMax int     `json:"also_max"`
 	// StopWords: Füllwörter fallen aus der Anfrage, nie alle.
 	StopWords bool `json:"stop_words"`
 	// WeightAll, WeightAny und WeightIdent sind die Gewichte der
@@ -113,6 +119,8 @@ func DefaultSearchParams() SearchParams {
 		MaxHitsPerDocument: 1,
 		NearBest:           0,
 		NearBestMax:        1,
+		Also:               0,
+		AlsoMax:            1,
 		StopWords:          true,
 		WeightAll:          1,
 		WeightAny:          0.5,
@@ -195,6 +203,9 @@ type Hit struct {
 	// Zeilengrenze gekürzt ist.
 	Text      string
 	Truncated bool
+	// Also sind weitere Abschnitte desselben Dokuments nahe an diesem
+	// Treffer, die nicht selbst in der Liste stehen (SearchParams.Also).
+	Also []SectionRef
 	// id und match: die Zeile im Index und die Anfrage, die sie fand — für
 	// den Auszug.
 	id    int64
@@ -203,6 +214,13 @@ type Hit struct {
 
 func (h Hit) key() string { return h.Name + "#" + h.Anchor }
 
+// SectionRef nennt einen Abschnitt im Dokument eines Treffers: Überschrift
+// und Anker, wie read mit section ihn nimmt.
+type SectionRef struct {
+	Heading string
+	Anchor  string
+}
+
 // Search sucht in den Abschnitten einer Collection unter prefix (ein
 // Verzeichnis mit '/' am Ende, mindestens docs/) nach den Formulierungen
 // queries: je Formulierung die Teilanfragen aus parseQuery, jede eine Liste
@@ -210,8 +228,9 @@ func (h Hit) key() string { return h.Name + "#" + h.Anchor }
 // gewichteter RRF (fusion.RRF), die erste Formulierung mit p.FirstQuery.
 // Höchstens limit Treffer, von einem Dokument höchstens p.MaxHitsPerDocument
 // und dazu im zweiten Durchgang bis zu p.NearBestMax Abschnitte nahe an
-// seinem besten (p.NearBest, Wert in der Fusion). Formulierungen ohne Wort
-// zählen nicht.
+// seinem besten (p.NearBest, Wert in der Fusion). Mit p.Also nennt ein
+// Treffer weitere Abschnitte seines Dokuments, die nicht in der Liste stehen
+// (Hit.Also). Formulierungen ohne Wort zählen nicht.
 //
 // extra sind weitere Listen in derselben Fusion, etwa die der semantischen
 // Suche (Task 048): Schlüssel name#anchor nach Rang, mit eigenem Gewicht.
@@ -325,7 +344,53 @@ func (r *Replica) Search(ctx context.Context, collection, prefix string, queries
 		h.Excerpt = excerpt
 		out = append(out, h)
 	}
+	if p.Also > 0 && p.AlsoMax > 0 {
+		section := func(k string) (Hit, bool, error) {
+			if h, ok := found[k]; ok {
+				return h, true, nil
+			}
+			return r.sectionHit(ctx, collection, prefix, hi, k)
+		}
+		if err := attachAlso(out, keys, score, p, section); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
+}
+
+// attachAlso setzt Hit.Also: Jeder Abschnitt der Fusion (keys nach Rang, score
+// sein Wert), der nicht selbst in out steht, geht an den ersten Treffer
+// seines Dokuments, dessen Wert er mit p.Also erreicht und der noch keine
+// p.AlsoMax trägt — in der Reihenfolge der Fusion, jeder höchstens einmal.
+// section liest die Felder eines Abschnitts zu seinem Schlüssel.
+func attachAlso(out []Hit, keys []string, score map[string]float64, p SearchParams,
+	section func(key string) (Hit, bool, error)) error {
+	listed := map[string]bool{}
+	byDoc := map[string][]int{}
+	for i, h := range out {
+		listed[h.key()] = true
+		byDoc[h.Name] = append(byDoc[h.Name], i)
+	}
+	for _, k := range keys {
+		i := strings.LastIndexByte(k, '#')
+		if i < 0 || listed[k] {
+			continue
+		}
+		for _, at := range byDoc[k[:i]] {
+			if len(out[at].Also) >= p.AlsoMax || score[k] < p.Also*score[out[at].key()] {
+				continue
+			}
+			h, ok, err := section(k)
+			if err != nil {
+				return err
+			}
+			if ok {
+				out[at].Also = append(out[at].Also, SectionRef{Heading: h.Heading, Anchor: h.Anchor})
+			}
+			break
+		}
+	}
+	return nil
 }
 
 // qSectionHit liest die Felder eines Abschnitts über seinen Schlüssel, unter

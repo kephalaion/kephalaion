@@ -68,6 +68,16 @@ type SearchHit struct {
 	// Zeilengrenze gekürzt.
 	Text      string `json:"text,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
+	// Also sind weitere Abschnitte desselben Dokuments, die fast so gut
+	// passen wie dieser und nicht selbst in der Liste stehen (docs/begriffe.md,
+	// „also“); anchor geht mit name an read.
+	Also []HitAlso `json:"also,omitempty"`
+}
+
+// HitAlso ist ein weiterer Abschnitt im Dokument eines Treffers.
+type HitAlso struct {
+	Heading string `json:"heading"`
+	Anchor  string `json:"anchor"`
 }
 
 // HitSection ist der Abschnitt eines Treffers: die Überschrift, der Pfad der
@@ -86,7 +96,8 @@ const searchDescription = "Volltextsuche über docs/ der lesbaren Collections (R
 	"Treffer sind Abschnitte: je Collection eine Liste hits mit rank (ab 1), name, title, description, section " +
 	"(heading, headings, anchor) und excerpt; ein Abschnitt je Dokument. Die besten drei tragen text, den Abschnitt " +
 	"wie bei read, zusammen höchstens max_tokens (Standard 2000, höchstens 8000), truncated: an einer Zeilengrenze " +
-	"gekürzt. read mit name und section.anchor nur für Gekürztes, weitere Treffer oder Nachbarabschnitte. path grenzt " +
+	"gekürzt. Ein Treffer kann unter also weitere Abschnitte seines Dokuments nennen (heading, anchor), die fast so " +
+	"gut passen. read mit name und section.anchor nur für Gekürztes, weitere Treffer oder Nachbarabschnitte. path grenzt " +
 	"auf ein Verzeichnis unter docs/ ein, limit (Standard 10, höchstens 50) gilt je Collection. Ohne Treffer: hint " +
 	"auf docs/index.md, die Übersicht. index.md, docs/README.md und Mahnungen sind nie Treffer. Eigene " +
 	"Schreibvorgänge findet search sofort, Änderungen anderer erst nach dem Abgleich."
@@ -121,7 +132,7 @@ func (n *Node) doSearch(ctx context.Context, req *mcp.CallToolRequest, in Search
 	if err != nil {
 		return SearchOutput{}, err
 	}
-	out := SearchOutput{Results: []SearchResult{}}
+	var results []SearchResult
 	collect := func(a *hubAccess, only string) error {
 		for _, c := range a.collections() {
 			if only != "" && c != only {
@@ -137,27 +148,18 @@ func (n *Node) doSearch(ctx context.Context, req *mcp.CallToolRequest, in Search
 			if err := a.rep.AttachText(ctx, c, hits, &budget); err != nil {
 				return err
 			}
-			res := SearchResult{Address: ident.Address(a.hub, c), Hits: make([]SearchHit, len(hits))}
-			for i, h := range hits {
-				headings := h.Headings
-				if headings == nil {
-					headings = []string{}
-				}
-				res.Hits[i] = SearchHit{Rank: i + 1, Name: h.Name, Title: h.Title, Description: h.Description,
-					Section: HitSection{Heading: h.Heading, Headings: headings, Anchor: h.Anchor}, Excerpt: h.Excerpt,
-					Text: h.Text, Truncated: h.Truncated}
-			}
-			out.Results = append(out.Results, res)
+			results = append(results, SearchResultOf(ident.Address(a.hub, c), hits))
 		}
 		return nil
 	}
+	var unreadable []string
 	if in.Collection == "" {
 		unread, err := r.eachValid(ctx, func(a *hubAccess) error { return collect(a, "") })
 		if err != nil {
 			return SearchOutput{}, err
 		}
 		if len(unread) > 0 {
-			out.UnreadableHubs = unread
+			unreadable = unread
 		}
 	} else {
 		t, err := r.resolve(in.Collection)
@@ -174,12 +176,43 @@ func (n *Node) doSearch(ctx context.Context, req *mcp.CallToolRequest, in Search
 			return SearchOutput{}, err
 		}
 	}
+	out := SearchOutputOf(results...)
+	out.UnreadableHubs = unreadable
+	reqlog.Note(ctx, "hits", fmt.Sprint(len(out.Results)))
+	return out, nil
+}
+
+// SearchOutputOf ist die Antwort von search aus den Listen der Collections
+// mit Treffern; ohne Liste der Hinweis auf die Übersicht.
+func SearchOutputOf(results ...SearchResult) SearchOutput {
+	out := SearchOutput{Results: []SearchResult{}}
+	out.Results = append(out.Results, results...)
 	if len(out.Results) == 0 {
 		out.Hint = "Nichts gefunden. Übersicht: read auf docs/index.md der Collection (je Verzeichnis eine index.md); " +
 			"oder andere englische Wörter."
 	}
-	reqlog.Note(ctx, "hits", fmt.Sprint(len(out.Results)))
-	return out, nil
+	return out
+}
+
+// SearchResultOf macht aus den Treffern einer Collection (replica.Search,
+// mit Text aus AttachText) ihre Liste in der Antwort von search, Rang ab 1.
+// Auch das Messprogramm baut die Antwort damit und mit SearchOutputOf, um
+// ihre Länge zu messen (tools/searcheval).
+func SearchResultOf(address string, hits []replica.Hit) SearchResult {
+	res := SearchResult{Address: address, Hits: make([]SearchHit, len(hits))}
+	for i, h := range hits {
+		headings := h.Headings
+		if headings == nil {
+			headings = []string{}
+		}
+		res.Hits[i] = SearchHit{Rank: i + 1, Name: h.Name, Title: h.Title, Description: h.Description,
+			Section: HitSection{Heading: h.Heading, Headings: headings, Anchor: h.Anchor}, Excerpt: h.Excerpt,
+			Text: h.Text, Truncated: h.Truncated}
+		for _, a := range h.Also {
+			res.Hits[i].Also = append(res.Hits[i].Also, HitAlso{Heading: a.Heading, Anchor: a.Anchor})
+		}
+	}
+	return res
 }
 
 // searchQueries legt query und queries zu einer Liste von Formulierungen

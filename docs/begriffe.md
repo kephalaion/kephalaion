@@ -761,6 +761,12 @@ Ausführlich: [`konzept.md`](konzept.md).
 - **document row** (Dokumentzeile) — eine Zeile je Dokument in der FTS5-Tabelle `docs_fts` der
   Replica (Task 053), nur mit den Feldern des Dokuments; ihr bm25-Rang hängt nicht an der Länge
   eines Abschnitts. Nur **doc fields** `document` liest sie.
+- **also** (weitere Abschnitte im Treffer) — freier Parameter von **search** (Task 053, `also`
+  und `also_max` in `replica.SearchParams`): Ein **hit** nennt bis zu `also_max` weitere
+  **section**s seines Dokuments (`also`: je `heading` und `anchor`), deren Wert in der **fusion**
+  mindestens `also` mal so hoch ist wie seiner und die nicht selbst in der Liste stehen. Sie
+  belegen keinen Platz, die Rangfolge bleibt; `read` mit `name` und dem Anker liest sie. `also` 0
+  schaltet es ab.
 - **goldset** (Goldset) — Testsatz für **search**: je Fall eine Frage, wahlweise die englische
   Anfrage eines Agenten, Sprache und die richtigen **section**s mit Grad. Liegt in einer
   Collection, nie im Repo; gemessen wird mit dem **searcheval**.

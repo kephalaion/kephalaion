@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/kephalaion/kephalaion/internal/contract"
+	"github.com/kephalaion/kephalaion/internal/node/replica"
 )
 
 const guide = "---\ntitle: Node guide\ndescription: How a node syncs.\nquestions:\n  - How does the node sync?\n---\n" +
@@ -254,6 +255,33 @@ func TestSearchQueries(t *testing.T) {
 		if _, errText := e.call(t, e.otto(), "search", c.in, nil); !strings.Contains(errText, c.want) {
 			t.Errorf("%+v: %q", c.in, errText)
 		}
+	}
+}
+
+// SearchResultOf: Rang ab 1, headings nie null, also nur, wenn der Treffer
+// weitere Abschnitte nennt — die Antwort mit den Standardwerten kennt das
+// Feld nicht.
+func TestSearchResultOf(t *testing.T) {
+	hits := []replica.Hit{
+		{Name: "docs/a.md", Anchor: "alpha", Heading: "Alpha", Headings: []string{"Alpha"}, Title: "A", Excerpt: "x",
+			Also: []replica.SectionRef{{Heading: "Beta", Anchor: "beta"}}},
+		{Name: "docs/b.md", Title: "B", Excerpt: "y"},
+	}
+	res := SearchResultOf("keph:wissen", hits)
+	want := SearchResult{Address: "keph:wissen", Hits: []SearchHit{
+		{Rank: 1, Name: "docs/a.md", Title: "A", Section: HitSection{Heading: "Alpha", Headings: []string{"Alpha"},
+			Anchor: "alpha"}, Excerpt: "x", Also: []HitAlso{{Heading: "Beta", Anchor: "beta"}}},
+		{Rank: 2, Name: "docs/b.md", Title: "B", Section: HitSection{Headings: []string{}}, Excerpt: "y"},
+	}}
+	if !reflect.DeepEqual(res, want) {
+		t.Errorf("%+v, erwartet %+v", res, want)
+	}
+	b, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(b), `"also"`); n != 1 || !strings.Contains(string(b), `"also":[{"heading":"Beta","anchor":"beta"}]`) {
+		t.Errorf("JSON: %s", b)
 	}
 }
 

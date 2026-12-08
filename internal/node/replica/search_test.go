@@ -270,6 +270,104 @@ func TestSearchNearBest(t *testing.T) {
 	}
 }
 
+// Weitere Abschnitte im Treffer (Task 053): Aus ist Also 0, kein Treffer
+// nennt etwas. Sonst nennt ein Treffer bis zu AlsoMax weitere Abschnitte
+// seines Dokuments nahe an seinem Wert, in der Reihenfolge der Fusion; die
+// Liste selbst bleibt gleich. Ein Abschnitt, der selbst in der Liste steht,
+// wird nicht genannt, und keiner zweimal.
+func TestSearchAlso(t *testing.T) {
+	r := readReplica(t, 10,
+		row("d1", "w", "docs/a.md", 1, 1, "# Alpha\nreplica sync pages\n# Beta\nreplica sync\n"+
+			"# Gamma\nreplica sync and more\n# Delta\nonly words here\n"),
+		row("d2", "w", "docs/b.md", 2, 1, "# B\nreplica notes\n"),
+		row("d3", "w", "docs/c.md", 3, 1, "# C\nsync notes\n"),
+	)
+	ctx := context.Background()
+	q := []string{"replica sync"}
+	search := func(p SearchParams, extra ...fusion.List) ([]string, map[string][]SectionRef) {
+		t.Helper()
+		hits, err := r.Search(ctx, "w", "docs/", q, 10, p, extra...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys []string
+		also := map[string][]SectionRef{}
+		for _, h := range hits {
+			keys = append(keys, h.key())
+			if len(h.Also) > 0 {
+				also[h.key()] = h.Also
+			}
+		}
+		return keys, also
+	}
+	p := DefaultSearchParams()
+	base, also := search(p)
+	if len(base) != 3 || len(also) != 0 {
+		t.Fatalf("aus: %v, also %v", base, also)
+	}
+	all := p
+	all.MaxHitsPerDocument = 10
+	full, _ := search(all)
+	// rest sind die Abschnitte von a nach seinem besten, in der Reihenfolge
+	// der vollen Liste.
+	var best string
+	var rest []SectionRef
+	for _, k := range full {
+		if !strings.HasPrefix(k, "docs/a.md#") {
+			continue
+		}
+		if best == "" {
+			best = k
+			continue
+		}
+		anchor := strings.TrimPrefix(k, "docs/a.md#")
+		rest = append(rest, SectionRef{Heading: strings.ToUpper(anchor[:1]) + anchor[1:], Anchor: anchor})
+	}
+	if len(rest) != 2 {
+		t.Fatalf("volle Liste: %v", full)
+	}
+	on := p
+	on.Also, on.AlsoMax = 0.01, 1
+	keys, also := search(on)
+	if !reflect.DeepEqual(keys, base) {
+		t.Errorf("Rangfolge mit also %v, erwartet %v", keys, base)
+	}
+	if want := map[string][]SectionRef{best: rest[:1]}; !reflect.DeepEqual(also, want) {
+		t.Errorf("also %v, erwartet %v", also, want)
+	}
+	on.AlsoMax = 5
+	if _, also := search(on); !reflect.DeepEqual(also, map[string][]SectionRef{best: rest}) {
+		t.Errorf("AlsoMax 5: %v, erwartet %v an %s", also, rest, best)
+	}
+	on.Also = 1.5
+	if _, also := search(on); len(also) != 0 {
+		t.Errorf("Schwelle über 1: %v", also)
+	}
+	// Mit dem zweiten Durchgang steht der zweitbeste Abschnitt von a selbst
+	// in der Liste: Genannt wird nur noch der dritte, einmal.
+	on.Also, on.NearBest, on.NearBestMax = 0.01, 0.01, 1
+	keys, also = search(on)
+	if len(keys) != len(base)+1 || !reflect.DeepEqual(also, map[string][]SectionRef{best: rest[1:]}) {
+		t.Errorf("mit near_best: Liste %v, also %v, erwartet %v an %s", keys, also, rest[1:], best)
+	}
+	// Ein Abschnitt, den nur eine weitere Liste fand, bekommt seine
+	// Überschrift aus dem Index.
+	on.NearBest, on.AlsoMax = 0, 1
+	_, also = search(on, fusion.List{Weight: 0.4, Keys: []string{"docs/c.md#c", "docs/a.md#delta", "docs/unknown.md#x"}})
+	if got := also[best]; len(got) != 1 || got[0].Anchor == "" {
+		t.Errorf("mit weiterer Liste: %v", also)
+	}
+	on.AlsoMax = 5
+	_, also = search(on, fusion.List{Weight: 0.4, Keys: []string{"docs/c.md#c", "docs/a.md#delta", "docs/unknown.md#x"}})
+	found := false
+	for _, a := range also[best] {
+		found = found || a == SectionRef{Heading: "Delta", Anchor: "delta"}
+	}
+	if !found || len(also[best]) != 3 {
+		t.Errorf("Abschnitt nur aus der weiteren Liste: %v", also)
+	}
+}
+
 // Die Felder des Dokuments heben mit LeadDoc den ersten Abschnitt, mit
 // OtherDoc die übrigen; ein Bezeichner trifft über seine Form in idents.
 func TestSearchLeadAndIdents(t *testing.T) {
