@@ -68,9 +68,9 @@ type SearchHit struct {
 	// Zeilengrenze gekürzt.
 	Text      string `json:"text,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
-	// Also sind weitere Abschnitte desselben Dokuments, die fast so gut
-	// passen wie dieser und nicht selbst in der Liste stehen (docs/begriffe.md,
-	// „also“); anchor geht mit name an read.
+	// Also sind weitere Abschnitte desselben Dokuments, die die Anfrage auch
+	// treffen und nicht selbst in der Liste stehen (docs/begriffe.md, „also“);
+	// anchor geht mit name an read.
 	Also []HitAlso `json:"also,omitempty"`
 }
 
@@ -96,8 +96,10 @@ const searchDescription = "Volltextsuche über docs/ der lesbaren Collections (R
 	"Treffer sind Abschnitte: je Collection eine Liste hits mit rank (ab 1), name, title, description, section " +
 	"(heading, headings, anchor) und excerpt; ein Abschnitt je Dokument. Die besten drei tragen text, den Abschnitt " +
 	"wie bei read, zusammen höchstens max_tokens (Standard 2000, höchstens 8000), truncated: an einer Zeilengrenze " +
-	"gekürzt. Ein Treffer kann unter also weitere Abschnitte seines Dokuments nennen (heading, anchor), die fast so " +
-	"gut passen. read mit name und section.anchor nur für Gekürztes, weitere Treffer oder Nachbarabschnitte. path grenzt " +
+	"gekürzt. Ein Treffer kann unter also einen weiteren Abschnitt seines Dokuments nennen (heading, anchor), der die " +
+	"Anfrage auch trifft, aber keinen Platz in der Liste hat: Beantwortet der Treffer die Frage nicht, steht sie oft " +
+	"dort. read mit name und section.anchor (oder dem anchor aus also) nur für Gekürztes, weitere Treffer oder " +
+	"Nachbarabschnitte. path grenzt " +
 	"auf ein Verzeichnis unter docs/ ein, limit (Standard 10, höchstens 50) gilt je Collection. Ohne Treffer: hint " +
 	"auf docs/index.md, die Übersicht. index.md, docs/README.md und Mahnungen sind nie Treffer. Eigene " +
 	"Schreibvorgänge findet search sofort, Änderungen anderer erst nach dem Abgleich."

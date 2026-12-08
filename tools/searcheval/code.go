@@ -120,10 +120,16 @@ type codeParams struct {
 	ACRRFK    float64 `json:"ac_rrf_k"`
 }
 
-// defaultCodeParams sind die Startwerte: die Suche wie das Werkzeug, die
-// Vektorliste wie in Task 048 gestartet, A und C gleich gewichtet.
+// defaultCodeParams sind die Startwerte: die Suche über die Doku wie das
+// Werkzeug, die Vektorliste wie in Task 048 gestartet, A und C gleich
+// gewichtet. Die Suche über die Code-Stücke (Weg B) bleibt bei den Werten,
+// mit denen sie seit Task 049 gemessen ist: Die Standardwerte aus Task 053
+// (doc_fields document, also) sind an der Doku gewählt; auf dem Index der
+// Code-Stücke kostet die Dokumentzeile Treffer (Hit@5 Symbol 23 → 21 von 45).
 func defaultCodeParams() codeParams {
-	return codeParams{DocSearch: replica.DefaultSearchParams(), Search: replica.DefaultSearchParams(), WeightVector: 1,
+	chunks := replica.DefaultSearchParams()
+	chunks.DocFields, chunks.Also = replica.DocFieldsSection, 0
+	return codeParams{DocSearch: replica.DefaultSearchParams(), Search: chunks, WeightVector: 1,
 		VectorDepth: 50, ACWeightA: 1, ACWeightC: 1, ACDepth: 50, ACRRFK: 1}
 }
 

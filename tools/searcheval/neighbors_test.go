@@ -40,6 +40,7 @@ func TestNeighborsAndAnswerBytes(t *testing.T) {
 	e := evaluator{r: r, cfg: config{collection: "doku", prefix: "docs/", limit: 10, split: "all",
 		textHits: replica.DefaultTextHits, maxTokens: replica.DefaultMaxTokens}, cases: cases, split: splits(cases)}
 	p := defaultParams()
+	p.Also = 0
 	off, err := e.evaluate(ctx, p)
 	if err != nil || len(off) != 1 {
 		t.Fatalf("%+v %v", off, err)

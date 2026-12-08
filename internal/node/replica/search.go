@@ -34,14 +34,15 @@ type SearchParams struct {
 	LeadDoc  float64 `json:"lead_doc"`
 	OtherDoc float64 `json:"other_doc"`
 	// DocFields sagt, woraus der Rang der Felder des Dokuments kommt (Task
-	// 053): DocFieldsSection aus der Zeile des Abschnitts, wie bisher — bm25
-	// normiert über die Länge der ganzen Zeile, ein kurzer Abschnitt bekommt
-	// aus denselben Feldern mehr als ein langer. DocFieldsMean gibt jedem
-	// getroffenen Abschnitt eines Dokuments den Mittelwert dieser Ränge.
-	// DocFieldsDocument nimmt den Rang der Dokumentzeile (docs_fts), in der
-	// nur die Felder stehen; er ist in jedem Abschnitt des Dokuments gleich.
-	// Welche Abschnitte eine Teilanfrage trifft, ändert keiner der Werte.
-	// Leer gilt als DocFieldsSection.
+	// 053): DocFieldsSection aus der Zeile des Abschnitts, wie bis dahin —
+	// bm25 normiert über die Länge der ganzen Zeile, ein kurzer Abschnitt
+	// bekommt aus denselben Feldern mehr als ein langer. DocFieldsDocument
+	// nimmt den Rang der Dokumentzeile (docs_fts), in der nur die Felder
+	// stehen; er ist in jedem Abschnitt des Dokuments gleich. Welche
+	// Abschnitte eine Teilanfrage trifft, ändert keiner der Werte.
+	// Leer gilt als DocFieldsSection. Hat der Index die Dokumentzeilen noch
+	// nicht (Replica aus Fassung 2 vor dem nächsten Schreiben), ordnet
+	// DocFieldsDocument wie DocFieldsSection.
 	DocFields string `json:"doc_fields"`
 	// MaxHitsPerDocument ist, wie viele Abschnitte eines Dokuments eine
 	// Liste höchstens trägt.
@@ -87,7 +88,6 @@ type SearchParams struct {
 // Die Werte von SearchParams.DocFields.
 const (
 	DocFieldsSection  = "section"
-	DocFieldsMean     = "mean"
 	DocFieldsDocument = "document"
 )
 
@@ -107,19 +107,20 @@ type ColumnWeights struct {
 // Goldset auf dem Dev-Split (docs/indizierung.md, „Suche messen“): die eigene
 // Überschrift, Titel und questions hoch, die Überschriften darüber und
 // description niedrig, der Text halb; die Felder des Dokuments zählen in
-// jedem Abschnitt halb; ein Abschnitt je Dokument; alle Begriffe zugleich
-// vor irgendeinem.
+// jedem Abschnitt halb, mit dem Rang der Dokumentzeile (Task 053); ein
+// Abschnitt je Dokument, der einen weiteren nennt, dessen Wert in der Fusion
+// 0,3 des seinen erreicht (Task 053); alle Begriffe zugleich vor irgendeinem.
 func DefaultSearchParams() SearchParams {
 	return SearchParams{
 		Weights: ColumnWeights{Title: 8, Headings: 1, Questions: 8, Description: 1, Hints: 3, Body: 0.5, Heading: 8,
 			Idents: 0},
 		LeadDoc:            0.5,
 		OtherDoc:           0.5,
-		DocFields:          DocFieldsSection,
+		DocFields:          DocFieldsDocument,
 		MaxHitsPerDocument: 1,
 		NearBest:           0,
 		NearBestMax:        1,
-		Also:               0,
+		Also:               0.3,
 		AlsoMax:            1,
 		StopWords:          true,
 		WeightAll:          1,
@@ -156,16 +157,6 @@ func searchSQL(p SearchParams) (query string, docMatch bool, err error) {
 	ORDER BY ` + own + `
 		+ ` + factor + ` * ` + doc + `, s.name, s.ord
 	LIMIT ?`, false, nil
-	case DocFieldsMean:
-		// Erst alle getroffenen Abschnitte mit beiden Rängen, dann der
-		// Mittelwert je Dokument über ein Fenster.
-		return `WITH m AS MATERIALIZED (SELECT rowid AS id, ` + own + ` AS own, ` + doc + ` AS doc
-		FROM sections_fts WHERE sections_fts MATCH ?)
-	SELECT ` + searchColumns + `
-	FROM m JOIN sections s ON s.id = m.id
-	WHERE ` + where + `
-	ORDER BY m.own + ` + factor + ` * AVG(m.doc) OVER (PARTITION BY s.doc_id), s.name, s.ord
-	LIMIT ?`, false, nil
 	case DocFieldsDocument:
 		// Die Dokumentzeile trägt die rowid des ersten Abschnitts ihres
 		// Dokuments. Trifft sie keinen Begriff, zählen die Felder nicht.
@@ -179,8 +170,8 @@ func searchSQL(p SearchParams) (query string, docMatch bool, err error) {
 		+ ` + factor + ` * COALESCE(d.doc, 0), s.name, s.ord
 	LIMIT ?`, true, nil
 	}
-	return "", false, fmt.Errorf("Suche: doc_fields %q: erwartet %s, %s oder %s", p.DocFields, DocFieldsSection,
-		DocFieldsMean, DocFieldsDocument)
+	return "", false, fmt.Errorf("Suche: doc_fields %q: erwartet %s oder %s", p.DocFields, DocFieldsSection,
+		DocFieldsDocument)
 }
 
 // qExcerpt ist der Auszug eines Abschnitts zu einer Anfrage. Er wird nur für
@@ -249,6 +240,15 @@ func (r *Replica) Search(ctx context.Context, collection, prefix string, queries
 	found := map[string]Hit{}
 	identKeys := map[string]bool{}
 	var lists []fusion.List
+	if p.DocFields == DocFieldsDocument {
+		ok, err := r.hasDocumentRows(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			p.DocFields = DocFieldsSection
+		}
+	}
 	query, withDoc, err := searchSQL(p)
 	if err != nil {
 		return nil, err
@@ -356,6 +356,21 @@ func (r *Replica) Search(ctx context.Context, collection, prefix string, queries
 		}
 	}
 	return out, nil
+}
+
+// qHasDocumentRows fragt, ob der Index die Dokumentzeilen hat (docs_fts).
+const qHasDocumentRows = `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'docs_fts'`
+
+// hasDocumentRows sagt, ob der Index die Dokumentzeilen schon hat. Eine
+// Replica aus der Fassung 2 der Zerlegung bekommt sie erst mit dem nächsten
+// Schreiben (ensureIndex); bis dahin ordnet die Suche mit DocFieldsSection,
+// statt an der fehlenden Tabelle zu scheitern.
+func (r *Replica) hasDocumentRows(ctx context.Context) (bool, error) {
+	var n int
+	if err := r.db.QueryRowContext(ctx, qHasDocumentRows).Scan(&n); err != nil {
+		return false, fmt.Errorf("Suche: Index lesen: %w", err)
+	}
+	return n > 0, nil
 }
 
 // attachAlso setzt Hit.Also: Jeder Abschnitt der Fusion (keys nach Rang, score

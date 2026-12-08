@@ -717,7 +717,7 @@ Ausführlich: [`konzept.md`](konzept.md).
   `section`: eine Markdown-Überschrift samt Text bis zur nächsten Überschrift, außerhalb von
   Codeblöcken; Text vor der ersten Überschrift ist ein eigener Abschnitt. Er trägt die
   Überschrift, den Pfad der Überschriften darüber (`headings`) und einen **anchor**. Die
-  Zerlegung hat eine Fassung (`sections.Version`, seit Task 046 die 2); ändert sie sich, baut der
+  Zerlegung hat eine Fassung (`sections.Version`, seit Task 053 die 3); ändert sie sich, baut der
   Node seinen Suchindex neu.
 - **anchor** (Anker) — Kennung eines **section** in seinem Dokument, eindeutig je Dokument,
   gebildet aus der Überschrift wie bei GitHub (klein, Leerzeichen zu `-`, Satzzeichen weg, bei
@@ -727,7 +727,8 @@ Ausführlich: [`konzept.md`](konzept.md).
   Collection, kein Punktwert), `name`, `title` und `description` des Dokuments, `section`
   (`heading`, `headings`, `anchor`) und `excerpt`; die besten drei einer Antwort dazu `text`, den
   Abschnitt selbst, gekürzt mit `truncated`, wenn `max_tokens` nicht reicht. Von einem Dokument
-  ein Treffer je Antwort (bis Task 046 drei).
+  ein Treffer je Antwort (bis Task 046 drei); seit Task 053 kann er unter **also** einen weiteren
+  Abschnitt seines Dokuments nennen.
 - **search** — Werkzeug des Nodes (Task 033): Volltextsuche über **docs/** der lesbaren
   Collections, aus der Replica mit FTS5 (`porter unicode61`). Eingabe `query` oder mehrere
   Formulierungen in `queries` (höchstens 5, die erste zählt am meisten; einfache Wörter, eine
@@ -754,19 +755,20 @@ Ausführlich: [`konzept.md`](konzept.md).
   Platz in der Fusion. `near_best` 0 schaltet ihn ab.
 - **doc fields** (Felder des Dokuments im Rang) — freier Parameter von **search** (Task 053,
   `doc_fields` in `replica.SearchParams`): wie `title`, `questions`, `description` und `hints` in
-  den Rang eines **section** eingehen. `section` (Standard): bm25 über die Zeile des Abschnitts,
-  also mit der Länge seines Textes — ein kurzer Abschnitt bekommt daraus mehr. `mean`: jeder
-  getroffene Abschnitt eines Dokuments bekommt den Mittelwert dieser Anteile. `document`: der
-  Anteil kommt aus der **document row** und ist in jedem Abschnitt des Dokuments gleich.
+  den Rang eines **section** eingehen. `document` (Standard): Der Anteil kommt aus der
+  **document row** und ist in jedem Abschnitt des Dokuments gleich. `section` (bis Task 053):
+  bm25 über die Zeile des Abschnitts, also mit der Länge seines Textes — ein kurzer Abschnitt
+  bekommt daraus mehr; so ordnet die Suche auch, solange einer Replica die Dokumentzeilen noch
+  fehlen.
 - **document row** (Dokumentzeile) — eine Zeile je Dokument in der FTS5-Tabelle `docs_fts` der
-  Replica (Task 053), nur mit den Feldern des Dokuments; ihr bm25-Rang hängt nicht an der Länge
-  eines Abschnitts. Nur **doc fields** `document` liest sie.
+  Replica (Task 053, `sections.Version` 3), nur mit den Feldern des Dokuments; ihr bm25-Rang
+  hängt nicht an der Länge eines Abschnitts. **doc fields** `document` liest sie.
 - **also** (weitere Abschnitte im Treffer) — freier Parameter von **search** (Task 053, `also`
   und `also_max` in `replica.SearchParams`): Ein **hit** nennt bis zu `also_max` weitere
   **section**s seines Dokuments (`also`: je `heading` und `anchor`), deren Wert in der **fusion**
   mindestens `also` mal so hoch ist wie seiner und die nicht selbst in der Liste stehen. Sie
-  belegen keinen Platz, die Rangfolge bleibt; `read` mit `name` und dem Anker liest sie. `also` 0
-  schaltet es ab.
+  belegen keinen Platz, die Rangfolge bleibt; `read` mit `name` und dem Anker liest sie. Standard
+  `also` 0,3 und `also_max` 1; `also` 0 schaltet es ab.
 - **goldset** (Goldset) — Testsatz für **search**: je Fall eine Frage, wahlweise die englische
   Anfrage eines Agenten, Sprache und die richtigen **section**s mit Grad. Liegt in einer
   Collection, nie im Repo; gemessen wird mit dem **searcheval**.

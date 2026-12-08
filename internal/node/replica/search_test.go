@@ -301,6 +301,11 @@ func TestSearchAlso(t *testing.T) {
 		return keys, also
 	}
 	p := DefaultSearchParams()
+	// Der Standard nennt einen weiteren Abschnitt ab 0,3 des Werts.
+	if p.Also != 0.3 || p.AlsoMax != 1 {
+		t.Errorf("Standard: also %v, also_max %d", p.Also, p.AlsoMax)
+	}
+	p.Also = 0
 	base, also := search(p)
 	if len(base) != 3 || len(also) != 0 {
 		t.Fatalf("aus: %v, also %v", base, also)
@@ -375,6 +380,10 @@ func TestSearchLeadAndIdents(t *testing.T) {
 		row("d1", "w", "docs/rotation.md", 1, 1, "---\ntitle: Token rotation\n---\n# Overview\nGeneral text.\n"+
 			"## Steps\nRun the command.\n## Rotation schedule\nEvery rotation runs weekly.\n"),
 		row("d2", "w", "docs/config.md", 2, 1, "# Config\nSet cacheFlushLimit before start.\n"),
+		// Weitere Dokumente ohne den Begriff im Titel: Sonst trüge ihn jede
+		// zweite Dokumentzeile, und bm25 gäbe ihm kein Gewicht.
+		row("d3", "w", "docs/start.md", 3, 1, "# Start\nHow to start the service.\n"),
+		row("d4", "w", "docs/stop.md", 4, 1, "# Stop\nHow to stop the service.\n"),
 	)
 	ctx := context.Background()
 	p := DefaultSearchParams()
@@ -400,10 +409,10 @@ func TestSearchLeadAndIdents(t *testing.T) {
 
 // Felder des Dokuments unabhängig vom Abschnitt (Task 053): Trifft eine
 // Anfrage nur den Titel, bekommt mit DocFieldsSection der kurze Abschnitt
-// daraus mehr als der lange und steht vorn. Mit DocFieldsMean und
-// DocFieldsDocument ist der Anteil in beiden gleich — sie stehen gleichauf
-// und damit in der Reihenfolge des Dokuments. Welche Abschnitte treffen,
-// bleibt gleich; leer gilt als DocFieldsSection.
+// daraus mehr als der lange und steht vorn. Mit DocFieldsDocument ist der
+// Anteil in beiden gleich — sie stehen gleichauf und damit in der
+// Reihenfolge des Dokuments. Welche Abschnitte treffen, bleibt gleich; leer
+// gilt als DocFieldsSection.
 func TestSearchDocFields(t *testing.T) {
 	long := strings.Repeat("Plain filler words that say nothing about the matter at hand. ", 40)
 	r := readReplica(t, 10,
@@ -435,16 +444,14 @@ func TestSearchDocFields(t *testing.T) {
 		}
 	}
 	same := []string{"overview", "details", "purpose"}
-	for _, mode := range []string{DocFieldsMean, DocFieldsDocument} {
-		if got := order(mode, 0.5, "token"); !reflect.DeepEqual(got, same) {
-			t.Errorf("doc_fields %s: %v, erwartet %v", mode, got, same)
-		}
-		// Nur alle Begriffe zugleich: einer steht nur im Titel, einer nur im
-		// Text. Die Dokumentzeile trägt nicht beide, der Abschnitt trifft
-		// trotzdem, und nur er.
-		if got := order(mode, 0, "token filler"); !reflect.DeepEqual(got, []string{"details"}) {
-			t.Errorf("doc_fields %s, Titel und Text: %v", mode, got)
-		}
+	if got := order(DocFieldsDocument, 0.5, "token"); !reflect.DeepEqual(got, same) {
+		t.Errorf("doc_fields document: %v, erwartet %v", got, same)
+	}
+	// Nur alle Begriffe zugleich: einer steht nur im Titel, einer nur im
+	// Text. Die Dokumentzeile trägt nicht beide, der Abschnitt trifft
+	// trotzdem, und nur er.
+	if got := order(DocFieldsDocument, 0, "token filler"); !reflect.DeepEqual(got, []string{"details"}) {
+		t.Errorf("doc_fields document, Titel und Text: %v", got)
 	}
 	// Ein Treffer ohne Begriff in den Feldern seines Dokuments bleibt.
 	p := DefaultSearchParams()
@@ -456,6 +463,19 @@ func TestSearchDocFields(t *testing.T) {
 	p.DocFields = "sometimes"
 	if _, err := r.Search(ctx, "w", "docs/", []string{"token"}, 10, p); err == nil {
 		t.Error("unbekannter Wert von doc_fields: kein Fehler")
+	}
+	// Der Standard ist DocFieldsDocument. Eine Replica aus der Fassung 2 hat
+	// die Dokumentzeilen bis zum nächsten Schreiben nicht: Die Suche ordnet
+	// dann wie DocFieldsSection, statt zu scheitern.
+	if got := DefaultSearchParams().DocFields; got != DocFieldsDocument {
+		t.Errorf("Standard: doc_fields %q", got)
+	}
+	if _, err := r.db.Exec(`DROP TABLE docs_fts; UPDATE db_info SET value = '2' WHERE key = ?`,
+		KeySectionsVersion); err != nil {
+		t.Fatal(err)
+	}
+	if got := order(DocFieldsDocument, 0.5, "token"); !reflect.DeepEqual(got, bySection) {
+		t.Errorf("ohne Dokumentzeilen: %v, erwartet %v", got, bySection)
 	}
 }
 
