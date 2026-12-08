@@ -19,7 +19,9 @@ import (
 // einem Dokument nimmt. Ändert sich etwas an Split oder Parse, steigt sie;
 // die Replica baut ihren Index dann neu. Fassung 2 (Task 046): eigene
 // Überschrift getrennt von denen darüber, Bezeichner zusätzlich aufgespalten.
-const Version = 2
+// Fassung 3 (Task 053): je Dokument eine eigene Zeile mit seinen Feldern
+// (docs_fts); an der Zerlegung ändert sich nichts.
+const Version = 3
 
 // Section ist ein Abschnitt eines Dokuments.
 type Section struct {

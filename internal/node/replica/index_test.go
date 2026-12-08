@@ -35,6 +35,16 @@ func indexed(t *testing.T, r *Replica) []string {
 	if fts != len(out) {
 		t.Errorf("sections_fts hat %d Zeilen, sections %d", fts, len(out))
 	}
+	// Je Dokument eine Dokumentzeile, an der id seines ersten Abschnitts.
+	var docRows, docs, first int
+	if err := r.db.QueryRow(`SELECT (SELECT COUNT(*) FROM docs_fts), (SELECT COUNT(DISTINCT doc_id) FROM sections),
+		(SELECT COUNT(*) FROM docs_fts JOIN sections s ON s.id = docs_fts.rowid WHERE s.ord = 0)`).Scan(&docRows, &docs,
+		&first); err != nil {
+		t.Fatal(err)
+	}
+	if docRows != docs || first != docs {
+		t.Errorf("docs_fts hat %d Zeilen, %d davon am ersten Abschnitt; Dokumente im Index: %d", docRows, first, docs)
+	}
 	return out
 }
 
@@ -142,6 +152,44 @@ func TestIndexVersion(t *testing.T) {
 	if err := r.db.QueryRow(`SELECT value FROM db_info WHERE key = ?`, KeySectionsVersion).Scan(&v); err != nil ||
 		v != strconv.Itoa(sections.Version) {
 		t.Errorf("Fassung %q, %v", v, err)
+	}
+}
+
+// Eine Replica aus der Fassung 2 kennt die Dokumentzeilen (docs_fts) noch
+// nicht: Leeren und Zusammenlegen bringen den Index zuerst auf die Fassung
+// dieses Binarys, statt an der fehlenden Tabelle zu scheitern.
+func TestIndexWithoutDocumentRows(t *testing.T) {
+	older := func(t *testing.T) *Replica {
+		t.Helper()
+		r := readReplica(t, 10, row("d1", "w", "docs/guide.md", 1, 1, "---\ntitle: Guide\n---\n# A\na\n# B\nb\n"))
+		applyRows(t, r, row("d2", "w", "docs/more.md", 11, 1, "# More\nwords\n"))
+		if _, err := r.db.Exec(`DROP TABLE docs_fts; UPDATE db_info SET value = '2' WHERE key = ?`,
+			KeySectionsVersion); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	r := older(t)
+	if n := segments(t, r); n <= indexMaxSegments {
+		t.Fatalf("%d Segmente, erwartet mehr als %d", n, indexMaxSegments)
+	}
+	if _, err := r.tidyIndex(context.Background()); err != nil {
+		t.Fatalf("tidyIndex: %v", err)
+	}
+	if got := indexed(t, r); len(got) != 3 || segments(t, r) != 1 {
+		t.Errorf("nach tidyIndex: %v, %d Segmente", got, segments(t, r))
+	}
+	var n int
+	if err := r.db.QueryRow(`SELECT COUNT(*) FROM docs_fts WHERE docs_fts MATCH 'title : guide'`).Scan(&n); err != nil ||
+		n != 1 {
+		t.Errorf("Dokumentzeile nach dem Neubau: %d, %v", n, err)
+	}
+	r = older(t)
+	if err := r.reset(context.Background(), r.HubID()); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	if got := indexed(t, r); len(got) != 0 {
+		t.Errorf("nach reset: %v", got)
 	}
 }
 

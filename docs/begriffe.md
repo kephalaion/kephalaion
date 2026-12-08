@@ -752,6 +752,15 @@ Ausführlich: [`konzept.md`](konzept.md).
   nimmt die Liste bis zu `near_best_max` weitere **section**s eines Dokuments, deren Wert in der
   **fusion** mindestens `near_best` mal so hoch ist wie der seines besten Abschnitts, an ihrem
   Platz in der Fusion. `near_best` 0 schaltet ihn ab.
+- **doc fields** (Felder des Dokuments im Rang) — freier Parameter von **search** (Task 053,
+  `doc_fields` in `replica.SearchParams`): wie `title`, `questions`, `description` und `hints` in
+  den Rang eines **section** eingehen. `section` (Standard): bm25 über die Zeile des Abschnitts,
+  also mit der Länge seines Textes — ein kurzer Abschnitt bekommt daraus mehr. `mean`: jeder
+  getroffene Abschnitt eines Dokuments bekommt den Mittelwert dieser Anteile. `document`: der
+  Anteil kommt aus der **document row** und ist in jedem Abschnitt des Dokuments gleich.
+- **document row** (Dokumentzeile) — eine Zeile je Dokument in der FTS5-Tabelle `docs_fts` der
+  Replica (Task 053), nur mit den Feldern des Dokuments; ihr bm25-Rang hängt nicht an der Länge
+  eines Abschnitts. Nur **doc fields** `document` liest sie.
 - **goldset** (Goldset) — Testsatz für **search**: je Fall eine Frage, wahlweise die englische
   Anfrage eines Agenten, Sprache und die richtigen **section**s mit Grad. Liegt in einer
   Collection, nie im Repo; gemessen wird mit dem **searcheval**.

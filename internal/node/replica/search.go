@@ -33,6 +33,16 @@ type SearchParams struct {
 	// So heben sie nicht jeden Abschnitt eines Dokuments gleich.
 	LeadDoc  float64 `json:"lead_doc"`
 	OtherDoc float64 `json:"other_doc"`
+	// DocFields sagt, woraus der Rang der Felder des Dokuments kommt (Task
+	// 053): DocFieldsSection aus der Zeile des Abschnitts, wie bisher — bm25
+	// normiert über die Länge der ganzen Zeile, ein kurzer Abschnitt bekommt
+	// aus denselben Feldern mehr als ein langer. DocFieldsMean gibt jedem
+	// getroffenen Abschnitt eines Dokuments den Mittelwert dieser Ränge.
+	// DocFieldsDocument nimmt den Rang der Dokumentzeile (docs_fts), in der
+	// nur die Felder stehen; er ist in jedem Abschnitt des Dokuments gleich.
+	// Welche Abschnitte eine Teilanfrage trifft, ändert keiner der Werte.
+	// Leer gilt als DocFieldsSection.
+	DocFields string `json:"doc_fields"`
 	// MaxHitsPerDocument ist, wie viele Abschnitte eines Dokuments eine
 	// Liste höchstens trägt.
 	MaxHitsPerDocument int `json:"max_hits_per_document"`
@@ -68,6 +78,13 @@ type SearchParams struct {
 	FirstQuery float64 `json:"first_query"`
 }
 
+// Die Werte von SearchParams.DocFields.
+const (
+	DocFieldsSection  = "section"
+	DocFieldsMean     = "mean"
+	DocFieldsDocument = "document"
+)
+
 // ColumnWeights sind die Gewichte der Spalten von sections_fts.
 type ColumnWeights struct {
 	Title       float64 `json:"title"`
@@ -92,6 +109,7 @@ func DefaultSearchParams() SearchParams {
 			Idents: 0},
 		LeadDoc:            0.5,
 		OtherDoc:           0.5,
+		DocFields:          DocFieldsSection,
 		MaxHitsPerDocument: 1,
 		NearBest:           0,
 		NearBestMax:        1,
@@ -107,19 +125,54 @@ func DefaultSearchParams() SearchParams {
 	}
 }
 
+// searchColumns sind die Spalten eines Treffers aus sections (Alias s).
+const searchColumns = `s.id, s.name, s.anchor, s.heading, s.headings, s.title, s.description`
+
 // searchSQL ist die Anfrage an den Index mit den Gewichten aus p: der Rang
 // des Abschnitts aus seinen eigenen Spalten, dazu der Rang aus den Feldern
 // des Dokuments mit LeadDoc beim ersten Abschnitt, sonst OtherDoc. bm25()
-// ist negativ, kleiner ist besser.
-func searchSQL(p SearchParams) string {
+// ist negativ, kleiner ist besser. Woher der Rang der Felder kommt, sagt
+// p.DocFields; docMatch sagt, dass die Anfrage vor der Teilanfrage noch
+// deren Begriffe mit OR für die Dokumentzeilen erwartet.
+func searchSQL(p SearchParams) (query string, docMatch bool, err error) {
 	w := p.Weights
-	return fmt.Sprintf(`SELECT s.id, s.name, s.anchor, s.heading, s.headings, s.title, s.description
+	own := fmt.Sprintf(`bm25(sections_fts, 0, %g, 0, 0, 0, %g, %g, %g)`, w.Headings, w.Body, w.Heading, w.Idents)
+	doc := fmt.Sprintf(`bm25(sections_fts, %g, 0, %g, %g, %g, 0, 0, 0)`, w.Title, w.Questions, w.Description, w.Hints)
+	factor := fmt.Sprintf(`(CASE WHEN s.ord = 0 THEN %g ELSE %g END)`, p.LeadDoc, p.OtherDoc)
+	const where = `s.collection = ? AND s.name >= ? AND s.name < ?`
+	switch p.DocFields {
+	case "", DocFieldsSection:
+		return `SELECT ` + searchColumns + `
 	FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid
-	WHERE sections_fts MATCH ? AND s.collection = ? AND s.name >= ? AND s.name < ?
-	ORDER BY bm25(sections_fts, 0, %g, 0, 0, 0, %g, %g, %g)
-		+ (CASE WHEN s.ord = 0 THEN %g ELSE %g END) * bm25(sections_fts, %g, 0, %g, %g, %g, 0, 0, 0), s.name, s.ord
-	LIMIT ?`, w.Headings, w.Body, w.Heading, w.Idents, p.LeadDoc, p.OtherDoc, w.Title, w.Questions, w.Description,
-		w.Hints)
+	WHERE sections_fts MATCH ? AND ` + where + `
+	ORDER BY ` + own + `
+		+ ` + factor + ` * ` + doc + `, s.name, s.ord
+	LIMIT ?`, false, nil
+	case DocFieldsMean:
+		// Erst alle getroffenen Abschnitte mit beiden Rängen, dann der
+		// Mittelwert je Dokument über ein Fenster.
+		return `WITH m AS MATERIALIZED (SELECT rowid AS id, ` + own + ` AS own, ` + doc + ` AS doc
+		FROM sections_fts WHERE sections_fts MATCH ?)
+	SELECT ` + searchColumns + `
+	FROM m JOIN sections s ON s.id = m.id
+	WHERE ` + where + `
+	ORDER BY m.own + ` + factor + ` * AVG(m.doc) OVER (PARTITION BY s.doc_id), s.name, s.ord
+	LIMIT ?`, false, nil
+	case DocFieldsDocument:
+		// Die Dokumentzeile trägt die rowid des ersten Abschnitts ihres
+		// Dokuments. Trifft sie keinen Begriff, zählen die Felder nicht.
+		return `WITH d AS MATERIALIZED (SELECT s0.doc_id AS doc_id, ` + fmt.Sprintf(`bm25(docs_fts, %g, %g, %g, %g)`, w.Title,
+			w.Questions, w.Description, w.Hints) + ` AS doc
+		FROM docs_fts JOIN sections s0 ON s0.id = docs_fts.rowid WHERE docs_fts MATCH ?)
+	SELECT ` + searchColumns + `
+	FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid LEFT JOIN d ON d.doc_id = s.doc_id
+	WHERE sections_fts MATCH ? AND ` + where + `
+	ORDER BY ` + own + `
+		+ ` + factor + ` * COALESCE(d.doc, 0), s.name, s.ord
+	LIMIT ?`, true, nil
+	}
+	return "", false, fmt.Errorf("Suche: doc_fields %q: erwartet %s, %s oder %s", p.DocFields, DocFieldsSection,
+		DocFieldsMean, DocFieldsDocument)
 }
 
 // qExcerpt ist der Auszug eines Abschnitts zu einer Anfrage. Er wird nur für
@@ -177,11 +230,21 @@ func (r *Replica) Search(ctx context.Context, collection, prefix string, queries
 	found := map[string]Hit{}
 	identKeys := map[string]bool{}
 	var lists []fusion.List
-	run := func(match string, weight float64) ([]string, error) {
+	query, withDoc, err := searchSQL(p)
+	if err != nil {
+		return nil, err
+	}
+	// anyOf ist die Teilanfrage mit OR statt AND: Die Dokumentzeile trägt nur
+	// die Felder des Dokuments, alle Begriffe zugleich stehen dort selten.
+	run := func(match, anyOf string, weight float64) ([]string, error) {
 		if match == "" || weight <= 0 {
 			return nil, nil
 		}
-		hits, err := r.match(ctx, searchSQL(p), match, collection, prefix, hi, max(p.Depth, limit))
+		args := []any{match, collection, prefix, hi, max(p.Depth, limit)}
+		if withDoc {
+			args = append([]any{anyOf}, args...)
+		}
+		hits, err := r.match(ctx, query, match, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -206,17 +269,19 @@ func (r *Replica) Search(ctx context.Context, collection, prefix string, queries
 		if i == 0 && len(parsed) > 1 {
 			f = p.FirstQuery
 		}
-		if _, err := run(pq.allMatch(p.IdentForms), f*p.WeightAll); err != nil {
+		if _, err := run(pq.allMatch(p.IdentForms), pq.anyMatch(false, p.IdentForms), f*p.WeightAll); err != nil {
 			return nil, err
 		}
-		keys, err := run(pq.identMatch(p.IdentForms), f*p.WeightIdent)
+		ident := pq.identMatch(p.IdentForms)
+		keys, err := run(ident, ident, f*p.WeightIdent)
 		if err != nil {
 			return nil, err
 		}
 		for _, k := range keys {
 			identKeys[k] = true
 		}
-		if _, err := run(pq.anyMatch(p.IdentParts, p.IdentForms), f*p.WeightAny); err != nil {
+		anyOf := pq.anyMatch(p.IdentParts, p.IdentForms)
+		if _, err := run(anyOf, anyOf, f*p.WeightAny); err != nil {
 			return nil, err
 		}
 	}
@@ -321,10 +386,11 @@ func (r *Replica) excerpt(ctx context.Context, h Hit) (string, error) {
 	return strings.Join(words, " "), nil
 }
 
-// match fragt den Index mit einer Anfrage an FTS5 ab: höchstens depth
-// Abschnitte nach Rang, je Abschnitt einmal.
-func (r *Replica) match(ctx context.Context, query, match, collection, prefix, hi string, depth int) ([]Hit, error) {
-	rows, err := r.db.QueryContext(ctx, query, match, collection, prefix, hi, depth)
+// match fragt den Index mit einer Anfrage aus searchSQL und ihren Argumenten
+// ab: die Abschnitte nach Rang, je Abschnitt einmal. match ist die
+// Teilanfrage an FTS5, für den Auszug.
+func (r *Replica) match(ctx context.Context, query, match string, args ...any) ([]Hit, error) {
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("Suche: %w", err)
 	}

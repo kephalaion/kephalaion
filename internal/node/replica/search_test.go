@@ -300,6 +300,67 @@ func TestSearchLeadAndIdents(t *testing.T) {
 	}
 }
 
+// Felder des Dokuments unabhängig vom Abschnitt (Task 053): Trifft eine
+// Anfrage nur den Titel, bekommt mit DocFieldsSection der kurze Abschnitt
+// daraus mehr als der lange und steht vorn. Mit DocFieldsMean und
+// DocFieldsDocument ist der Anteil in beiden gleich — sie stehen gleichauf
+// und damit in der Reihenfolge des Dokuments. Welche Abschnitte treffen,
+// bleibt gleich; leer gilt als DocFieldsSection.
+func TestSearchDocFields(t *testing.T) {
+	long := strings.Repeat("Plain filler words that say nothing about the matter at hand. ", 40)
+	r := readReplica(t, 10,
+		row("d1", "w", "docs/rotation.md", 1, 1, "---\ntitle: Token rotation\ndescription: Keys and their schedule.\n---\n"+
+			"# Overview\nGeneral text.\n## Details\n"+long+"\n## Purpose\nShort.\n"),
+		row("d2", "w", "docs/other.md", 2, 1, "---\ntitle: Other\n---\n# Other\nA note on rotation of logs.\n"),
+	)
+	ctx := context.Background()
+	order := func(mode string, weightAny float64, queries ...string) []string {
+		t.Helper()
+		p := DefaultSearchParams()
+		p.DocFields, p.MaxHitsPerDocument, p.WeightAny = mode, 3, weightAny
+		hits, err := r.Search(ctx, "w", "docs/", queries, 10, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, h := range hits {
+			if h.Name == "docs/rotation.md" {
+				out = append(out, h.Anchor)
+			}
+		}
+		return out
+	}
+	bySection := []string{"overview", "purpose", "details"}
+	for _, mode := range []string{"", DocFieldsSection} {
+		if got := order(mode, 0.5, "token"); !reflect.DeepEqual(got, bySection) {
+			t.Errorf("doc_fields %q: %v, erwartet %v", mode, got, bySection)
+		}
+	}
+	same := []string{"overview", "details", "purpose"}
+	for _, mode := range []string{DocFieldsMean, DocFieldsDocument} {
+		if got := order(mode, 0.5, "token"); !reflect.DeepEqual(got, same) {
+			t.Errorf("doc_fields %s: %v, erwartet %v", mode, got, same)
+		}
+		// Nur alle Begriffe zugleich: einer steht nur im Titel, einer nur im
+		// Text. Die Dokumentzeile trägt nicht beide, der Abschnitt trifft
+		// trotzdem, und nur er.
+		if got := order(mode, 0, "token filler"); !reflect.DeepEqual(got, []string{"details"}) {
+			t.Errorf("doc_fields %s, Titel und Text: %v", mode, got)
+		}
+	}
+	// Ein Treffer ohne Begriff in den Feldern seines Dokuments bleibt.
+	p := DefaultSearchParams()
+	p.DocFields = DocFieldsDocument
+	if hits, err := r.Search(ctx, "w", "docs/", []string{"logs"}, 10, p); err != nil || len(hits) != 1 ||
+		hits[0].Name != "docs/other.md" {
+		t.Errorf("ohne Treffer in den Feldern: %+v %v", hits, err)
+	}
+	p.DocFields = "sometimes"
+	if _, err := r.Search(ctx, "w", "docs/", []string{"token"}, 10, p); err == nil {
+		t.Error("unbekannter Wert von doc_fields: kein Fehler")
+	}
+}
+
 // Text der besten Treffer: wie read mit section, ohne Anker der Text vor
 // der ersten Überschrift; das Budget zählt Treffer und Bytes, ein zu langer
 // Text endet an einer Zeilengrenze.

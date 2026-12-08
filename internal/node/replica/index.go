@@ -44,6 +44,7 @@ CREATE INDEX sections_doc ON sections(doc_id);
 CREATE INDEX sections_name ON sections(collection, name);
 CREATE VIRTUAL TABLE sections_fts USING fts5(title, headings, questions, description, hints, body, heading, idents,
   tokenize = 'porter unicode61');
+CREATE VIRTUAL TABLE docs_fts USING fts5(title, questions, description, hints, tokenize = 'porter unicode61');
 `
 
 // Die Spalten von sections_fts (Fassung 2 der Zerlegung, Task 046): title,
@@ -52,15 +53,23 @@ CREATE VIRTUAL TABLE sections_fts USING fts5(title, headings, questions, descrip
 // seine eigene, body sein Text, idents die Bezeichner aus Überschrift und
 // Text in zusätzlichen Formen (identIndexText). Neue Spalten kommen hinten
 // dazu: Ein älteres Binary schreibt seine Spalten mit Namen und läuft weiter.
+//
+// docs_fts (Fassung 3, Task 053) hält je Dokument eine Zeile nur mit seinen
+// Feldern, die Dokumentzeile; ihre rowid ist die id seines ersten Abschnitts.
+// Ihr bm25-Rang hängt nicht an der Länge eines Abschnitts (SearchParams.
+// DocFields, „document“). sections_fts bleibt, wie sie ist: Was eine Anfrage
+// trifft und wie sie ohne DocFields ordnet, ändert die Dokumentzeile nicht.
 
 // qIndexDrop entfernt den Index; ensureIndex legt ihn danach mit indexSchema
 // neu an, so folgt das Schema der Fassung der Zerlegung.
-const qIndexDrop = `DROP TABLE IF EXISTS sections_fts; DROP TABLE IF EXISTS sections`
+const qIndexDrop = `DROP TABLE IF EXISTS sections_fts; DROP TABLE IF EXISTS docs_fts; DROP TABLE IF EXISTS sections`
 
 // qIndexOptimize legt die Segmente des Index zu einem zusammen: nach einem
 // Neubau, der sonst viele kleine hinterließe, und nach einem Abgleich, der
-// den Index geändert hat (tidyIndex).
-const qIndexOptimize = `INSERT INTO sections_fts(sections_fts) VALUES('optimize')`
+// den Index geändert hat (tidyIndex). docs_fts geht mit: Jede Transaktion,
+// die sections_fts schreibt, schreibt auch dort.
+const qIndexOptimize = `INSERT INTO sections_fts(sections_fts) VALUES('optimize');
+	INSERT INTO docs_fts(docs_fts) VALUES('optimize')`
 
 // qIndexStructure liest die Strukturzeile von sections_fts: FTS5 hält sie
 // unter der rowid 10 in sections_fts_data, mit Zahl der Ebenen und Segmente.
@@ -71,6 +80,10 @@ const (
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	qFTSInsert = `INSERT INTO sections_fts (rowid, title, headings, questions, description, hints, body, heading, idents)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	qDocFTSInsert  = `INSERT INTO docs_fts (rowid, title, questions, description, hints) VALUES (?, ?, ?, ?, ?)`
+	qDocFTSDelDoc  = `DELETE FROM docs_fts WHERE rowid IN (SELECT id FROM sections WHERE doc_id = ?)`
+	qDocFTSDelOf   = `DELETE FROM docs_fts WHERE rowid IN (SELECT id FROM sections WHERE collection = ?)`
+	qDocFTSDelAll  = `DELETE FROM docs_fts`
 	qFTSDeleteDoc  = `DELETE FROM sections_fts WHERE rowid IN (SELECT id FROM sections WHERE doc_id = ?)`
 	qSecDeleteDoc  = `DELETE FROM sections WHERE doc_id = ?`
 	qFTSDeleteOf   = `DELETE FROM sections_fts WHERE rowid IN (SELECT id FROM sections WHERE collection = ?)`
@@ -94,11 +107,10 @@ func indexable(row contract.Row) bool {
 // Abschnitte der id gehen, und ist die Zeile indizierbar, kommen ihre neuen
 // — so folgt der Index Änderung, Löschmarke und Umbenennen.
 func reindexRow(ctx context.Context, tx *sql.Tx, row contract.Row) error {
-	if _, err := tx.ExecContext(ctx, qFTSDeleteDoc, row.ID); err != nil {
-		return fmt.Errorf("Index für %s leeren: %w", row.Name, err)
-	}
-	if _, err := tx.ExecContext(ctx, qSecDeleteDoc, row.ID); err != nil {
-		return fmt.Errorf("Index für %s leeren: %w", row.Name, err)
+	for _, q := range []string{qDocFTSDelDoc, qFTSDeleteDoc, qSecDeleteDoc} {
+		if _, err := tx.ExecContext(ctx, q, row.ID); err != nil {
+			return fmt.Errorf("Index für %s leeren: %w", row.Name, err)
+		}
 	}
 	if !indexable(row) {
 		return nil
@@ -123,6 +135,11 @@ func reindexRow(ctx context.Context, tx *sql.Tx, row contract.Row) error {
 		if err != nil {
 			return err
 		}
+		if i == 0 {
+			if _, err := tx.ExecContext(ctx, qDocFTSInsert, id, d.Title, questions, d.Description, hints); err != nil {
+				return fmt.Errorf("Index für %s schreiben: %w", row.Name, err)
+			}
+		}
 		var parents []string
 		if len(s.Headings) > 0 && s.Heading != "" {
 			parents = s.Headings[:len(s.Headings)-1]
@@ -137,7 +154,7 @@ func reindexRow(ctx context.Context, tx *sql.Tx, row contract.Row) error {
 
 // dropIndexOf entfernt die Abschnitte einer Collection.
 func dropIndexOf(ctx context.Context, tx *sql.Tx, collection string) error {
-	for _, q := range []string{qFTSDeleteOf, qSecDeleteOf} {
+	for _, q := range []string{qDocFTSDelOf, qFTSDeleteOf, qSecDeleteOf} {
 		if _, err := tx.ExecContext(ctx, q, collection); err != nil {
 			return fmt.Errorf("Index von %s entfernen: %w", collection, err)
 		}
@@ -145,9 +162,13 @@ func dropIndexOf(ctx context.Context, tx *sql.Tx, collection string) error {
 	return nil
 }
 
-// dropIndex leert den Index.
+// dropIndex leert den Index. Zuerst bringt es ihn auf die Fassung dieses
+// Binarys: Eine Replica aus einer älteren Fassung kennt docs_fts noch nicht.
 func dropIndex(ctx context.Context, tx *sql.Tx) error {
-	for _, q := range []string{qFTSDeleteAll, qSecDeleteAll} {
+	if err := ensureIndex(ctx, tx); err != nil {
+		return err
+	}
+	for _, q := range []string{qDocFTSDelAll, qFTSDeleteAll, qSecDeleteAll} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return fmt.Errorf("Index leeren: %w", err)
 		}
@@ -316,6 +337,11 @@ func (r *Replica) tidyIndex(ctx context.Context) (merged bool, err error) {
 	}
 	err = r.inTx(ctx, func(tx *sql.Tx) error {
 		if err := r.checkOwner(ctx, tx); err != nil {
+			return err
+		}
+		// Eine Replica aus einer älteren Fassung kennt docs_fts noch nicht;
+		// der Neubau legt schon zusammen.
+		if err := ensureIndex(ctx, tx); err != nil {
 			return err
 		}
 		if n, err = indexSegments(ctx, tx); err != nil || n <= indexMaxSegments {
