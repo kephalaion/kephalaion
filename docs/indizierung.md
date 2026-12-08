@@ -418,6 +418,14 @@ Abgleich die Zeilen schreibt — er passt immer zur Revision, ohne zweiten Speic
   bei passender Fassung vor jedem Schreiben am Index, ob an der `rowid` jeder Dokumentzeile ein
   erster Abschnitt steht, und baut den Index sonst neu, statt neben die alten Zeilen zu
   schreiben.
+- **Reihenfolge des Joins (Task 053, Review, 2026-12-08):** Die Anfrage der Suche verbindet
+  `sections_fts` und `sections` mit `CROSS JOIN`; SQLite ordnet den Join dann nicht um. FTS5
+  liefert so die Treffer einer Teilanfrage in einem Durchgang, `sections` kommt je Treffer über
+  die `id` dazu. Mit `JOIN` nahm SQLite `sections` als äußere Schleife und fragte FTS5 je
+  Abschnitt der Collection neu; bei häufigen Begriffen wuchs die Arbeit quadratisch mit der Zahl
+  der Abschnitte (Begriff in jedem zehnten von 16.000 Abschnitten: rund 0,9 s je Teilanfrage,
+  mit festgelegter Reihenfolge 5 ms). Zeilen, Reihenfolge und Rang sind dieselben, für beide
+  Werte von `doc_fields` (`TestSearchJoinOrder`).
 
 ### Zusammenlegen nach dem Abgleich (entschieden am 2026-12-07)
 

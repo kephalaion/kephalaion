@@ -3,10 +3,12 @@ package replica
 import (
 	"context"
 	"fmt"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/kephalaion/kephalaion/internal/contract"
 	"github.com/kephalaion/kephalaion/internal/fusion"
 )
 
@@ -570,5 +572,183 @@ func TestAttachText(t *testing.T) {
 	}
 	if hits[0].Text != "# Alpha\nline one\n" || !hits[0].Truncated || hits[1].Text != "" || b.Bytes != 0 {
 		t.Errorf("gekürzt: %+v, Budget %+v", hits, b)
+	}
+}
+
+// Reihenfolge des Joins (Task 053, Review): searchSQL legt sie mit CROSS JOIN
+// fest — FTS5 liefert die Treffer der Teilanfrage in einem Durchgang,
+// sections kommt je Treffer über die id dazu. Mit JOIN nimmt SQLite sections
+// als äußere Schleife und fragt FTS5 je Abschnitt der Collection. Die Zeilen
+// sind in beiden Fällen dieselben, in derselben Reihenfolge und mit demselben
+// Rang, für beide Werte von doc_fields. Das gilt auch bei Gleichstand: Den
+// gibt es nur zwischen lebenden Zeilen gleichen Namens (etwa mitten in einer
+// Umbenennung), dort entscheidet die Reihenfolge, in der SQLite die Zeilen
+// liefert, und beide Pläne liefern Zeilen eines Namens nach ihrer id.
+func TestSearchJoinOrder(t *testing.T) {
+	words := []string{"harbor", "lantern", "meadow", "orchard", "pebble", "quarry", "rivet", "saddle", "timber",
+		"beacon", "cobble", "retryCount", "common"}
+	word := func(i int) string { return words[i%len(words)] }
+	docs := func(from, to int) []contract.Row {
+		var out []contract.Row
+		for d := from; d < to; d++ {
+			var b strings.Builder
+			fmt.Fprintf(&b, "---\ntitle: Notes on %s %s\ndescription: About %s.\n---\n", word(d), word(d*3+1), word(d*5+2))
+			for s := range 1 + d%4 {
+				fmt.Fprintf(&b, "%s Part %d %s\n", strings.Repeat("#", 1+s%2), s, word(d+s*7))
+				for k := range 4 + (d*s+d)%17 {
+					b.WriteString(word(d*k+s*s+k) + " ")
+				}
+				b.WriteString("\n")
+			}
+			coll := "w"
+			if d%5 == 4 {
+				coll = "v"
+			}
+			out = append(out, row(fmt.Sprintf("d%02d", d), coll, fmt.Sprintf("docs/g%d/doc%02d.md", d%3, d), int64(d+1), 1,
+				b.String()))
+		}
+		return out
+	}
+	// Lebende Zeilen gleichen Namens, über drei Seiten geschrieben, damit ihre
+	// ids zwischen denen der übrigen Dokumente liegen: same dreimal mit
+	// demselben Text, twin dreimal mit gleich langen, aber verschiedenen
+	// Überschriften — gleicher Rang, verschiedene Anker.
+	same := "---\ntitle: Notes on harbor\n---\n# One meadow\nharbor lantern meadow common\n" +
+		"## Two\norchard pebble harbor\n"
+	twin := func(side string) string {
+		return "---\ntitle: Twin harbor\ndescription: About lantern.\n---\n# " + side + " meadow\nharbor lantern meadow\n" +
+			"## " + side + " two\norchard pebble harbor common\n"
+	}
+	r := readReplica(t, 100, append(docs(0, 8), row("x1", "w", "docs/same.md", 51, 1, same),
+		row("y2", "w", "docs/g1/twin.md", 52, 1, twin("Right")))...)
+	applyRows(t, r, append(docs(8, 16), row("y1", "w", "docs/g1/twin.md", 53, 1, twin("Left")),
+		row("x2", "w", "docs/same.md", 54, 1, same))...)
+	applyRows(t, r, append(docs(16, 24), row("x3", "w", "docs/same.md", 55, 1, same),
+		row("y3", "w", "docs/g1/twin.md", 56, 1, twin("Middle")))...)
+	ctx := context.Background()
+	plan := func(query string, args ...any) string {
+		t.Helper()
+		rows, err := r.db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out strings.Builder
+		for rows.Next() {
+			var id, parent, notused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			out.WriteString(detail + "\n")
+		}
+		return out.String()
+	}
+	// ranks liefert je Zeile id, Name, Anker, Stelle im Dokument und Rang, den
+	// Rang auf das Bit.
+	type ranked struct {
+		id           int64
+		name, anchor string
+		ord          int
+		rank         uint64
+	}
+	ranks := func(query string, args ...any) []ranked {
+		t.Helper()
+		i, j := strings.Index(query, "ORDER BY "), strings.Index(query, ", s.name, s.ord")
+		if i < 0 || j < i {
+			t.Fatalf("Anfrage ohne den erwarteten Rang:\n%s", query)
+		}
+		rows, err := r.db.QueryContext(ctx, strings.Replace(query, searchColumns,
+			`s.id, s.name, s.anchor, s.ord, `+query[i+len("ORDER BY "):j], 1), args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []ranked
+		for rows.Next() {
+			var x ranked
+			var rank float64
+			if err := rows.Scan(&x.id, &x.name, &x.anchor, &x.ord, &rank); err != nil {
+				t.Fatal(err)
+			}
+			x.rank = math.Float64bits(rank)
+			out = append(out, x)
+		}
+		return out
+	}
+	matches := [][2]string{
+		{`"harbor"`, `"harbor"`}, {`"meadow"`, `"meadow"`}, {`"harbor" AND "lantern"`, `"harbor" OR "lantern"`},
+		{`"harbor" OR "lantern" OR "meadow"`, `"harbor" OR "lantern" OR "meadow"`}, {`"notes"`, `"notes"`},
+		{`"twin" OR "two"`, `"twin" OR "two"`}, {`"common" AND "pebble"`, `"common" OR "pebble"`},
+		{`("retryCount" OR "retry count")`, `("retryCount" OR "retry count")`}, {`"zebra"`, `"zebra"`},
+	}
+	for _, mode := range []string{DocFieldsSection, DocFieldsDocument} {
+		p := DefaultSearchParams()
+		p.DocFields = mode
+		forced, withDoc, err := searchSQL(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		free := strings.Replace(forced, "sections_fts CROSS JOIN sections s", "sections_fts JOIN sections s", 1)
+		if free == forced {
+			t.Fatalf("doc_fields %s: Anfrage ohne CROSS JOIN:\n%s", mode, forced)
+		}
+		// FTS5 läuft einmal, sections kommt über den Primärschlüssel dazu.
+		args := []any{`"harbor"`, "w", "docs/", "docs0", 50}
+		if withDoc {
+			args = append([]any{`"harbor"`}, args...)
+		}
+		steps := plan(forced, args...)
+		fts, sec := strings.Index(steps, "SCAN sections_fts"), strings.Index(steps, "SEARCH s USING INTEGER PRIMARY KEY")
+		if fts < 0 || sec < fts {
+			t.Errorf("doc_fields %s: sections_fts ist nicht die äußere Schleife:\n%s", mode, steps)
+		}
+		// ties zählt Gleichstände in der ganzen Ordnung (Rang, Name, Stelle),
+		// tiedAnchors die davon zwischen verschiedenen Abschnitten.
+		ties, tiedAnchors := 0, 0
+		for _, m := range matches {
+			for _, in := range [][2]string{{"w", "docs/"}, {"w", "docs/g1/"}, {"v", "docs/"}} {
+				// Kleine Grenzen schneiden mitten durch einen Gleichstand.
+				limits := []int{1, 2, 3, 50}
+				if in[0] == "v" {
+					limits = []int{50}
+				}
+				for _, limit := range limits {
+					args := []any{m[0], in[0], in[1], in[1][:len(in[1])-1] + "0", limit}
+					if withDoc {
+						args = append([]any{m[1]}, args...)
+					}
+					at := fmt.Sprintf("doc_fields %s, %s in %s %s, limit %d", mode, m[0], in[0], in[1], limit)
+					want, got := ranks(free, args...), ranks(forced, args...)
+					if !reflect.DeepEqual(got, want) {
+						t.Fatalf("%s: Zeilen\n%v\nmit JOIN\n%v", at, got, want)
+					}
+					// Die Anfrage selbst, ohne die Spalte mit dem Rang.
+					hits, err := r.match(ctx, forced, m[0], args...)
+					if err != nil || len(hits) != len(got) {
+						t.Fatalf("%s: %d Zeilen, mit Rang %d (%v)", at, len(hits), len(got), err)
+					}
+					for i, x := range got {
+						if x.id != hits[i].id {
+							t.Errorf("%s: Zeile %d ist %d, mit Rang %d", at, i, hits[i].id, x.id)
+						}
+						if i == 0 {
+							continue
+						}
+						if y := got[i-1]; x.rank == y.rank && x.name == y.name && x.ord == y.ord {
+							ties++
+							if x.anchor != y.anchor {
+								tiedAnchors++
+							}
+						}
+					}
+				}
+			}
+		}
+		// Der Vergleich trägt nur, wenn die Texte Gleichstände enthalten, auch
+		// solche zwischen verschiedenen Abschnitten.
+		if ties == 0 || tiedAnchors == 0 {
+			t.Errorf("doc_fields %s: %d Gleichstände, %d davon zwischen verschiedenen Abschnitten", mode, ties, tiedAnchors)
+		}
 	}
 }

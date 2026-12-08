@@ -145,6 +145,14 @@ const searchColumns = `s.id, s.name, s.anchor, s.heading, s.headings, s.title, s
 // ist negativ, kleiner ist besser. Woher der Rang der Felder kommt, sagt
 // p.DocFields; docMatch sagt, dass die Anfrage vor der Teilanfrage noch
 // deren Begriffe mit OR für die Dokumentzeilen erwartet.
+//
+// CROSS JOIN legt die Reihenfolge des Joins fest, SQLite ordnet ihn dann
+// nicht um: FTS5 liefert die Treffer der Teilanfrage in einem Durchgang,
+// sections kommt je Treffer über die id dazu. Mit JOIN nimmt SQLite sections
+// als äußere Schleife und fragt FTS5 je Abschnitt der Collection neu; bei
+// häufigen Begriffen wächst die Arbeit dann quadratisch mit der Zahl der
+// Abschnitte. Zeilen, Reihenfolge und Rang sind in beiden Fällen dieselben
+// (TestSearchJoinOrder).
 func searchSQL(p SearchParams) (query string, docMatch bool, err error) {
 	w := p.Weights
 	own := fmt.Sprintf(`bm25(sections_fts, 0, %g, 0, 0, 0, %g, %g, %g)`, w.Headings, w.Body, w.Heading, w.Idents)
@@ -154,7 +162,7 @@ func searchSQL(p SearchParams) (query string, docMatch bool, err error) {
 	switch p.DocFields {
 	case "", DocFieldsSection:
 		return `SELECT ` + searchColumns + `
-	FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid
+	FROM sections_fts CROSS JOIN sections s ON s.id = sections_fts.rowid
 	WHERE sections_fts MATCH ? AND ` + where + `
 	ORDER BY ` + own + `
 		+ ` + factor + ` * ` + doc + `, s.name, s.ord
@@ -166,7 +174,7 @@ func searchSQL(p SearchParams) (query string, docMatch bool, err error) {
 			w.Questions, w.Description, w.Hints) + ` AS doc
 		FROM docs_fts JOIN sections s0 ON s0.id = docs_fts.rowid WHERE docs_fts MATCH ?)
 	SELECT ` + searchColumns + `
-	FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid LEFT JOIN d ON d.doc_id = s.doc_id
+	FROM sections_fts CROSS JOIN sections s ON s.id = sections_fts.rowid LEFT JOIN d ON d.doc_id = s.doc_id
 	WHERE sections_fts MATCH ? AND ` + where + `
 	ORDER BY ` + own + `
 		+ ` + factor + ` * COALESCE(d.doc, 0), s.name, s.ord
