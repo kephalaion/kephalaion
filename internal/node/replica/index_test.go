@@ -351,3 +351,73 @@ func TestIndexTidyWithoutChange(t *testing.T) {
 		t.Errorf("nach dem Zusammenlegen %d Treffer, erwartet 3", hits)
 	}
 }
+
+// Ein Binary der Fassung 2 leert eine Replica der Fassung 3 (reset nach
+// gewechselter hub_id): Es leert sections und sections_fts, kennt docs_fts
+// nicht, lässt die Tabelle stehen und auch die Fassung 3 in db_info. Die
+// Dokumentzeilen stehen danach ohne ihren Abschnitt da, und die ids in
+// sections beginnen wieder bei 1. Der nächste Abgleich eines Binarys der
+// Fassung 3 baut den Index dann neu, statt an einer alten Dokumentzeile zu
+// scheitern, und die Suche ordnet wie auf einem frisch gebauten Index — die
+// alten Titel tragen hier den Begriff der Anfrage, die neuen nicht.
+func TestIndexOrphanedDocumentRows(t *testing.T) {
+	ctx := context.Background()
+	fresh := []contract.Row{
+		row("n1", "w", "docs/alpha.md", 21, 1,
+			"---\ntitle: Storage\n---\n# Alpha\nIntro words.\n## Second\nA renewal happens here among several other plain words.\n"),
+		row("n2", "w", "docs/beta.md", 22, 1, "---\ntitle: Tokens\n---\n# Beta\nRenewal.\n"),
+	}
+	r := readReplica(t, 10,
+		row("o1", "w", "docs/one.md", 1, 1, "---\ntitle: Renewal notes\n---\n# One\nText.\n"),
+		row("o2", "w", "docs/two.md", 2, 1, "---\ntitle: Renewal plan\n---\n# Two\nText.\n"),
+		row("o3", "w", "docs/three.md", 3, 1, "---\ntitle: Renewal log\n---\n# Three\nText.\n"),
+	)
+	staleRows := func() (n int) {
+		t.Helper()
+		if err := r.db.QueryRow(`SELECT COUNT(*) FROM docs_fts WHERE docs_fts MATCH 'title : renewal'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// Das ältere Binary leert die Replica; von docs_fts weiß es nichts.
+	if _, err := r.db.Exec(`DELETE FROM documents; DELETE FROM sync_state; DELETE FROM sections_fts;
+		DELETE FROM sections`); err != nil {
+		t.Fatal(err)
+	}
+	var v string
+	if err := r.db.QueryRow(`SELECT value FROM db_info WHERE key = ?`, KeySectionsVersion).Scan(&v); err != nil ||
+		v != strconv.Itoa(sections.Version) || staleRows() != 3 {
+		t.Fatalf("nach dem Leeren: Fassung %q, %d alte Dokumentzeilen, %v", v, staleRows(), err)
+	}
+	if _, err := r.apply(ctx, page{rows: fresh, advance: map[string]int64{"w": 0}, until: 30, now: 2}); err != nil {
+		t.Fatalf("apply nach dem Leeren durch das ältere Binary: %v", err)
+	}
+	want := []string{"w docs/alpha.md#alpha", "w docs/alpha.md#second", "w docs/beta.md#beta"}
+	if got := indexed(t, r); !reflect.DeepEqual(got, want) {
+		t.Errorf("Index:\n%v\nerwartet\n%v", got, want)
+	}
+	if n := staleRows(); n != 0 {
+		t.Errorf("%d alte Dokumentzeilen stehen noch", n)
+	}
+	order := func(r *Replica) []string {
+		t.Helper()
+		p := DefaultSearchParams()
+		p.MaxHitsPerDocument = 3
+		hits, err := r.Search(ctx, "w", "docs/", []string{"renewal"}, 10, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, h := range hits {
+			out = append(out, h.Name+"#"+h.Anchor)
+		}
+		return out
+	}
+	// Der kurze Abschnitt steht vorn. Eine alte Dokumentzeile an der id des
+	// zweiten Abschnitts von alpha.md höbe diesen mit ihrem Titel davor.
+	got, ref := order(r), order(readReplica(t, 30, fresh...))
+	if want := []string{"docs/beta.md#beta", "docs/alpha.md#second"}; !reflect.DeepEqual(got, want) ||
+		!reflect.DeepEqual(got, ref) {
+		t.Errorf("Suche: %v, erwartet %v; frisch gebauter Index: %v", got, want, ref)
+	}
+}

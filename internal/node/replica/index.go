@@ -59,6 +59,18 @@ CREATE VIRTUAL TABLE docs_fts USING fts5(title, questions, description, hints, t
 // Ihr bm25-Rang hängt nicht an der Länge eines Abschnitts (SearchParams.
 // DocFields, „document“). sections_fts bleibt, wie sie ist: Was eine Anfrage
 // trifft und wie sie ohne DocFields ordnet, ändert die Dokumentzeile nicht.
+//
+// Ein Binary der Fassung 2 kennt docs_fts nicht. Baut es den Index neu,
+// schreibt es Fassung 2, und der Neubau hier folgt aus der Fassung. Leert es
+// die Replica aber (reset), leert es nur sections und sections_fts und lässt
+// die Fassung 3 stehen: Die Dokumentzeilen stehen dann ohne ihren Abschnitt
+// da, und die ids in sections beginnen wieder bei 1. Solche verwaisten
+// Dokumentzeilen erkennt ensureIndex (qDocRowsOrphaned) und baut neu.
+
+// qDocRowsOrphaned fragt, ob eine Dokumentzeile verwaist ist: An ihrer rowid
+// steht kein erster Abschnitt eines Dokuments.
+const qDocRowsOrphaned = `SELECT EXISTS (SELECT 1 FROM docs_fts d
+	LEFT JOIN sections s ON s.id = d.rowid AND s.ord = 0 WHERE s.id IS NULL)`
 
 // qIndexDrop entfernt den Index; ensureIndex legt ihn danach mit indexSchema
 // neu an, so folgt das Schema der Fassung der Zerlegung.
@@ -186,7 +198,9 @@ func (r *Replica) EnsureIndex(ctx context.Context) error {
 // ensureIndex baut den Index aus den Zeilen der Replica neu, wenn die
 // Fassung der Zerlegung in db_info nicht die dieses Binarys ist, und schreibt
 // die Fassung. Die Tabellen entstehen dabei neu aus indexSchema; danach
-// werden die Segmente zusammengelegt.
+// werden die Segmente zusammengelegt. Neu baut es auch bei passender Fassung,
+// wenn Dokumentzeilen verwaist sind (qDocRowsOrphaned): Jeder Schreibvorgang
+// am Index beginnt hier, so schreibt keiner neben veraltete Dokumentzeilen.
 func ensureIndex(ctx context.Context, tx *sql.Tx) error {
 	var have string
 	if err := tx.QueryRowContext(ctx, qInfoGet, KeySectionsVersion).Scan(&have); err != nil {
@@ -194,7 +208,13 @@ func ensureIndex(ctx context.Context, tx *sql.Tx) error {
 	}
 	want := strconv.Itoa(sections.Version)
 	if have == want {
-		return nil
+		var orphaned int
+		if err := tx.QueryRowContext(ctx, qDocRowsOrphaned).Scan(&orphaned); err != nil {
+			return fmt.Errorf("Index prüfen: %w", err)
+		}
+		if orphaned == 0 {
+			return nil
+		}
 	}
 	for _, q := range []string{qIndexDrop, indexSchema} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {

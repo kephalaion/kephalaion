@@ -411,7 +411,13 @@ Abgleich die Zeilen schreibt — er passt immer zur Revision, ohne zweiten Speic
   vorher. Maßgeblich ist dabei die Fassung in `db_info`, nicht die Tabelle allein: Läuft nach
   einem Binary der Fassung 3 noch einmal eines der Fassung 2, baut es `sections` und
   `sections_fts` neu, lässt `docs_fts` stehen und schreibt Fassung 2 — die Dokumentzeilen sind
-  dann veraltet, und die Suche fragt sie bis zum Neubau ebenfalls nicht.
+  dann veraltet, und die Suche fragt sie bis zum Neubau ebenfalls nicht. Leert ein Binary der
+  Fassung 2 die Replica dagegen (`reset` nach gewechselter `hub_id`), leert es nur `sections`
+  und `sections_fts` und lässt `docs_fts` und die Fassung 3 stehen: Die Dokumentzeilen sind
+  dann verwaist, und die ids in `sections` beginnen wieder bei 1. Deshalb prüft `ensureIndex`
+  bei passender Fassung vor jedem Schreiben am Index, ob an der `rowid` jeder Dokumentzeile ein
+  erster Abschnitt steht, und baut den Index sonst neu, statt neben die alten Zeilen zu
+  schreiben.
 
 ### Zusammenlegen nach dem Abgleich (entschieden am 2026-12-07)
 
