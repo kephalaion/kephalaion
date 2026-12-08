@@ -7,7 +7,7 @@ description: Entwurf vom 2026-10-16, entschieden bis 2026-11-10 und gebaut in Ta
 
 **Stand: gebaut in Task 033, Etappen 1–7 am 2026-11-10, veröffentlicht in v0.4.0 und an
 k-playbook gemeldet** (2026-10-16,
-`keph:/user/kamran/tasks/033-docs-index-und-suche.md`), nachgezogen am 2026-11-09 nach der
+`keph:/user/kamran/tasks/done/033-docs-index-und-suche.md`), nachgezogen am 2026-11-09 nach der
 Übergabe aus k-playbook (siehe „Entschieden am 2026-11-09“) und am 2026-11-10 bei der Prüfung des
 Tasks (siehe „Entschieden am 2026-11-10“); die Suche gemessen und verbessert am 2026-12-05 in
 Task 046 (siehe „Entschieden am 2026-12-05“); der Index nach dem Abgleich zusammengelegt seit
@@ -164,7 +164,7 @@ Bei der Prüfung von Task 033 (`/k-task-refine`) mit dem Nutzer; im Task Entsche
 
 ## Entschieden am 2026-12-05
 
-In Task 046 (`keph:/user/kamran/tasks/046-lokale-suche-verbessern.md`), jede Änderung gemessen
+In Task 046 (`keph:/user/kamran/tasks/done/046-lokale-suche-verbessern.md`), jede Änderung gemessen
 mit `make searcheval` (siehe „Suche messen“), die Werte auf dem Dev-Split gewählt. Löst die
 Entscheidungen 21 und 22 vom 2026-11-10 ab.
 
@@ -195,7 +195,7 @@ Entscheidungen 21 und 22 vom 2026-11-10 ab.
   aus Überschrift und Text) neu; `headings` hält nur noch die Überschriften darüber.
   `sections.Version` 2; der Neubau des Index schließt mit FTS5 `optimize`.
 - **Kein Feld `keywords` (Task 047,
-  `keph:/user/kamran/tasks/047-suchfeld-keywords.md`):** Schlagwörter im Kopf (deutsche
+  `keph:/user/kamran/tasks/done/047-suchfeld-keywords.md`):** Schlagwörter im Kopf (deutsche
   Suchwörter und Synonyme, aus dem Dokument allein erzeugt) als eigene, niedrig gewichtete
   Spalte des Index wurden gebaut und am Goldset gemessen. Deutsche Fragen im Wortlaut fanden
   damit nicht messbar öfter den richtigen Abschnitt — bei keinem Gewicht, auch nicht mit
@@ -205,7 +205,7 @@ Entscheidungen 21 und 22 vom 2026-11-10 ab.
 
 ## Entschieden am 2026-12-08
 
-In Task 053 (`keph:/user/kamran/tasks/053-doku-suche-verlust.md`), gemessen wie in Task 052
+In Task 053 (`keph:/user/kamran/tasks/done/053-doku-suche-verlust.md`), gemessen wie in Task 052
 an Doku- und Code-Goldset, alte gegen neue Fassung der Code-Doku, die Werte auf dem Dev-Split
 gewählt (siehe „Suche messen“). Ergänzt die Entscheidungen vom 2026-12-05.
 
@@ -429,7 +429,7 @@ Abgleich die Zeilen schreibt — er passt immer zur Revision, ohne zweiten Speic
 
 ### Zusammenlegen nach dem Abgleich (entschieden am 2026-12-07)
 
-Gebaut in Task 051 (`keph:/user/kamran/tasks/051-suchindex-zusammenlegen.md`).
+Gebaut in Task 051 (`keph:/user/kamran/tasks/done/051-suchindex-zusammenlegen.md`).
 
 - **Warum:** FTS5 schreibt jede Transaktion, die den Index ändert, als eigenes kleines
   **Segment**; eine Änderung an einem Dokument lässt seine alten Einträge in älteren Segmenten

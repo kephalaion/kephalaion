@@ -447,7 +447,7 @@ ist Nacharbeit des Nutzers)
     Abnahme an den drei Orten und Mindestversion: siehe „Zu testen“.
 
 - **Task 033 — Indizierung von `docs/`: `index.md` je Verzeichnis und `search`** (2026-11-10,
-  Etappen 1–7 ausgeführt; `keph:/user/kamran/tasks/033-docs-index-und-suche.md`, Entwurf
+  Etappen 1–7 ausgeführt; `keph:/user/kamran/tasks/done/033-docs-index-und-suche.md`, Entwurf
   `indizierung.md`, Abgleich mit k-playbook in `keph:/user/kamran/workbench/001-docs-indizierung.md`):
   - Vertrag: Vorgang `rebuild_docs` (`rebuilt`, `current`, `no_docs`; nie wiederholt,
     idempotent) und Code `generated_file` (403), ohne neue Fassung (`vertrag.md`);
