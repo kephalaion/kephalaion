@@ -1,6 +1,6 @@
 # Fortschritt
 
-Stand: 2026-12-07 (Task 052 Abschnittswahl der Suche gemessen: zweiter Durchgang und eigene Spalte für die Listen „Code:“ ohne neue Standardwerte, `near_best` als Parameter (aus); Task 051 Suchindex der Replica nach dem Abgleich zusammengelegt: Suche bleibt nach vielen Abgleichen so schnell wie nach `optimize`, Todo 33 erledigt, noch kein Release; Task 050 Code-Doku im neuen Format nachgemessen: Fragen zum Code 0,40 → 0,62, Suche über die Doku schlechter als erlaubt, Meldung an k-playbook angenommen; 2026-12-06: Task 049 Vektoren über Code ausgeführt: lohnen sich als Ergänzung der Suche über die Code-Doku, noch nicht gebaut; Release v0.7.1 mit Task 048, auf Wunsch des Nutzers als installierbarer Stand statt Dev-Build; Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
+Stand: 2026-12-08 (Task 053 Verlust der Doku-Suche: Felder des Dokuments aus einer eigenen Zeile je Dokument und ein weiterer Abschnitt im Treffer (`also`) als neue Standardwerte, Kriterium in der Zählung mit Nachbarn gehalten, streng weiter unter der alten Fassung, noch kein Release — nach dem Update jede laufende Sitzung neu starten (neues Feld `also`); 2026-12-07: Task 052 Abschnittswahl der Suche gemessen: zweiter Durchgang und eigene Spalte für die Listen „Code:“ ohne neue Standardwerte, `near_best` als Parameter (aus); Task 051 Suchindex der Replica nach dem Abgleich zusammengelegt: Suche bleibt nach vielen Abgleichen so schnell wie nach `optimize`, Todo 33 erledigt, noch kein Release; Task 050 Code-Doku im neuen Format nachgemessen: Fragen zum Code 0,40 → 0,62, Suche über die Doku schlechter als erlaubt, Meldung an k-playbook angenommen; 2026-12-06: Task 049 Vektoren über Code ausgeführt: lohnen sich als Ergänzung der Suche über die Code-Doku, noch nicht gebaut; Release v0.7.1 mit Task 048, auf Wunsch des Nutzers als installierbarer Stand statt Dev-Build; Release v0.7.0 mit Task 046 und den Tasks 043–045, auf Wunsch des Nutzers, um die Suche im Alltag zu prüfen; nach dem Update jede laufende Sitzung neu starten, sonst lehnt sie die Antwort von `search` ab (neue Felder `text` und `truncated`); Meldung an k-playbook zur Umstellung auf `queries` offen; Task 048 RAG Stufe 1 ausgeführt: Vektoren ohne Gewinn, vorerst nicht gebaut; 2026-12-05: Task 047 Suchfeld `keywords`: gemessen, ohne Gewinn, nicht eingebaut; Task 046 lokale Suche verbessern: Anfrage mit Teilanfragen und Fusion,
 Gewichte je Spalte, `queries`, Text der besten Abschnitte — Etappen 1–6 ausgeführt, Abnahme am
 Goldset erfüllt, mit `make dev-install` am Node; Rang und Text in einer neuen Sitzung sind
 Nacharbeit des Nutzers; 2026-11-26: Task 045 VS Code: der Baum zeigt ohne Einstellung nur die Collection des
@@ -471,6 +471,28 @@ ist Nacharbeit des Nutzers)
     v0.4.0 am 2026-11-10, der k-playbook-Sitzung gemeldet.
 
 ## In Arbeit
+
+- **Task 053 — Verlust der Doku-Suche nach der feiner geschnittenen Code-Doku beheben**
+  (2026-12-08, Etappen 1–5 ausgeführt; `docs/indizierung.md`, „Entschieden am 2026-12-08“ und
+  „Suche messen“, `docs/konzept.md`, Stufe 5):
+  - Hebel A gebaut: `doc_fields` in `replica.SearchParams`, der Rang der Felder des Dokuments
+    aus einer eigenen Zeile je Dokument (FTS5-Tabelle `docs_fts`, Fassung der Zerlegung 3);
+    eine Replica der Fassung 2 ordnet bis zum nächsten Schreiben wie vorher;
+  - Hebel B gebaut: `also`/`also_max`, ein Treffer nennt weitere Abschnitte seines Dokuments
+    (`also` mit `heading` und `anchor` in der Antwort von `search`), die Rangfolge bleibt; das
+    Messprogramm zählt dazu „mit Nachbarn“ und misst die Länge der Antwort mit dem Code des
+    Werkzeugs;
+  - gemessen an Doku- und Code-Goldset, neue Standardwerte `doc_fields` `document`, `also` 0,3,
+    `also_max` 1: mit Nachbarn gegen die alte Fassung im Wortlaut −0,02/−0,02, Agentenanfrage
+    und Wortlaut +0,08/0,00 (Kriterium höchstens −0,04 gehalten); streng Wortlaut Hit@5/MRR
+    0,67/0,60 → 0,67/0,61, Agentenanfrage und Wortlaut 0,69/0,43 → 0,69/0,49, weiter unter der
+    alten Fassung; Fragen zum Code 0,62 unverändert; Antwort 4,5 % länger; Messbericht unter
+    `keph:/results/2026-12-08-doku-suche-verlust/README.md`;
+  - Anleitung für Clients und Beschreibung von `search` nennen `also`; Meldung an k-playbook für
+    seinen Text zur Suche angelegt;
+  - offen: Release (nur auf Wunsch; danach laufende Sitzungen neu starten, sie kennen das Feld
+    `also` nicht); der Versuch mit einem Agenten, der zeigt, ob Agenten den Abschnitt unter
+    `also` lesen (Workbench 003).
 
 - **Task 052 — Abschnittswahl der Suche für fein geschnittene Dokumente** (2026-12-07, Etappen
   1–6 ausgeführt; `docs/indizierung.md`, „Suche messen“, und `docs/konzept.md`, Stufe 5):

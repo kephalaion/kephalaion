@@ -11,7 +11,9 @@ k-playbook gemeldet** (2026-10-16,
 Übergabe aus k-playbook (siehe „Entschieden am 2026-11-09“) und am 2026-11-10 bei der Prüfung des
 Tasks (siehe „Entschieden am 2026-11-10“); die Suche gemessen und verbessert am 2026-12-05 in
 Task 046 (siehe „Entschieden am 2026-12-05“); der Index nach dem Abgleich zusammengelegt seit
-Task 051 am 2026-12-07 (siehe „Zusammenlegen nach dem Abgleich“). Was das Konzept betrifft, steht mit seinem Datum in
+Task 051 am 2026-12-07 (siehe „Zusammenlegen nach dem Abgleich“); die Felder des Dokuments aus der
+Dokumentzeile und ein weiterer Abschnitt im Treffer seit Task 053 am 2026-12-08 (siehe
+„Entschieden am 2026-12-08“). Was das Konzept betrifft, steht mit seinem Datum in
 [`konzept.md`](konzept.md) („Indizierung“), der Vorgang `rebuild_docs` und der Code
 `generated_file` in [`vertrag.md`](vertrag.md). Begriffe nach [`begriffe.md`](begriffe.md).
 
@@ -42,7 +44,8 @@ Task 051 am 2026-12-07 (siehe „Zusammenlegen nach dem Abgleich“). Was das Ko
   `sources`, `verified`); `questions` zählen in der Suche hoch. `type`, `tags`, `status` entfallen.
 - **Eine feste Struktur unter `docs/`** legt Kephalaion fest und legt fehlende Verzeichnisse
   selbst an: vorerst `docs/manual/` und `docs/generated/`, aus einer Liste im Binary.
-- **Finden über `search`**, Treffer je Abschnitt mit Name, Anker, Titel, Beschreibung und Auszug —
+- **Finden über `search`**, Treffer je Abschnitt mit Name, Anker, Titel, Beschreibung und Auszug,
+  seit 2026-12-08 wahlweise mit einem weiteren Abschnitt desselben Dokuments (`also`) —
   das ist das zentrale Ergebnis, siehe „Suche über MCP“.
 - **Ein Befehl stößt den Neubau an:** `rebuild_docs`, als MCP-Werkzeug für jeden Account mit
   Lesezugriff, als CLI am Hub für den Admin (`kephalaion hub collection rebuild-docs`); nur wo
@@ -200,6 +203,39 @@ Entscheidungen 21 und 22 vom 2026-11-10 ab.
   nicht wählen; Bezeichner-Fragen wurden leicht schlechter. Das Feld wird nicht indiziert, der
   Code ist zurückgenommen. Zahlen im Messbericht (`keph:/results/2026-12-05-suchfeld-keywords.md`).
 
+## Entschieden am 2026-12-08
+
+In Task 053 (`keph:/user/kamran/tasks/053-doku-suche-verlust.md`), gemessen wie in Task 052
+an Doku- und Code-Goldset, alte gegen neue Fassung der Code-Doku, die Werte auf dem Dev-Split
+gewählt (siehe „Suche messen“). Ergänzt die Entscheidungen vom 2026-12-05.
+
+- **Felder des Dokuments aus der Dokumentzeile (`doc_fields` `document`):** Titel, `questions`,
+  `description` und `hints` gehen weiter mit eigenem Faktor in den Rang eines Abschnitts ein,
+  ihr bm25-Rang kommt aber aus einer eigenen Zeile je Dokument (FTS5-Tabelle `docs_fts`, nur
+  diese Felder) und ist in jedem Abschnitt des Dokuments gleich. Bis dahin rechnete `bm25()` sie
+  über die Zeile des Abschnitts, also mit der Länge seines Textes: Ein kurzer Abschnitt bekam aus
+  denselben Feldern mehr als der lange, der die Antwort trägt. Die Dokumentzeile wird mit den
+  Begriffen der Teilanfrage als `OR` gefragt; welche Abschnitte eine Teilanfrage trifft, bleibt.
+- **Ein weiterer Abschnitt im Treffer (`also`):** Ein Treffer nennt unter `also` (je `heading`
+  und `anchor`) einen weiteren Abschnitt seines Dokuments, dessen Wert in der Fusion mindestens
+  0,3 des seinen erreicht und der nicht selbst in der Liste steht (`also` 0,3, `also_max` 1).
+  Er belegt keinen Platz, die Rangfolge bleibt; es bleibt bei einem Abschnitt je Dokument in
+  der Liste. `read` mit `name` und dem Anker liest ihn.
+- **Was das bringt und was nicht:** In der strengen Zählung (Gold ist der Abschnitt des
+  Treffers) holt die Dokumentzeile einen Teil des Verlusts zurück, die neue Fassung der Code-Doku
+  bleibt aber unter der alten. Das Kriterium des Tasks hält erst in der Zählung mit Nachbarn
+  (Gold ist der Abschnitt des Treffers oder steht unter `also`). Sie ist eine obere Schranke: Sie
+  setzt voraus, dass ein Agent den genannten Abschnitt liest, und rund sechs von zehn Treffern
+  nennen einen. Ob Agenten das tun, misst erst der Versuch mit einem Agenten (Workbench 003).
+- **Index:** `sections.Version` 3 für die Tabelle `docs_fts`; `sections_fts` bleibt, wie sie ist.
+  Der Node baut den Index beim nächsten Abgleich neu, auch wenn der nichts Neues bringt; bis
+  dahin (etwa ohne Netz) ordnet die Suche wie vorher (`doc_fields` `section`).
+- **Wirkung bei Agenten erst mit einem Release.** Eine Sitzung, die vor dem Update des Nodes
+  begonnen hat, kennt das Feld `also` im Ausgabeschema nicht und kann die Antwort ablehnen; nach
+  dem Update neue Sitzungen beginnen.
+
+Zahlen im Messbericht (`keph:/results/2026-12-08-doku-suche-verlust/`).
+
 ## Struktur unter `docs/`
 
 **Entschieden am 2026-10-16: vorerst nur `manual/` und `generated/`**, alles Weitere später.
@@ -301,7 +337,11 @@ auf Überschriften, gezielt Zeilen lesen — über MCP: `index.md`, `search`, `r
   `max_tokens`, gekürzt an einer Zeilengrenze mit `truncated` (2026-12-05) — so braucht die KI
   für die Antwort meist kein `read`;
 - **Rang ab 1, kein Punktwert** (wie im Konzept, „Suche über mehrere Collections“);
-- **wenige Treffer** als Standard, etwa 10, mit `limit` mehr; ein Abschnitt je Dokument.
+- **wenige Treffer** als Standard, etwa 10, mit `limit` mehr; ein Abschnitt je Dokument;
+- **wahlweise `also`** (2026-12-08): ein weiterer Abschnitt desselben Dokuments mit `heading`
+  und `anchor`, der die Anfrage auch trifft, aber keinen Platz in der Liste hat. Beantwortet der
+  Treffer die Frage nicht, liest die KI ihn mit `read` und dem Anker, bevor sie neu sucht. Das
+  Feld fehlt, wenn kein Abschnitt die Schwelle erreicht.
 
 ### Wie die Anfrage aussieht
 
@@ -315,8 +355,8 @@ auf Überschriften, gezielt Zeilen lesen — über MCP: `index.md`, `search`, `r
 - **Filter wahlweise:** `path` unter `docs/` und die Collection(s) wie bei den anderen
   Werkzeugen. Kein Filter `type`/`tags` (entfallen am 2026-11-09).
 - **Die Beschreibung des Werkzeugs** sagt selbst, wie man anfragt: mehrere Formulierungen, eine
-  kurze englische zuerst, Bezeichner wörtlich, Treffer je Abschnitt, die besten mit Text, `read`
-  mit `name` und Anker nur für Gekürztes oder mehr.
+  kurze englische zuerst, Bezeichner wörtlich, Treffer je Abschnitt, die besten mit Text, was
+  unter `also` steht, `read` mit `name` und Anker nur für Gekürztes oder mehr.
 - **Keine Treffer** sind `index.md`, `docs/README.md` und die Mahnung — sie verdrängten im
   Ranking die Dokumente, auf die sie zeigen.
 - **Ohne Treffer** ein klares „nichts gefunden“ mit dem Hinweis auf `docs/index.md`, statt dünner
@@ -326,7 +366,8 @@ Vorbild: `k_playbook_knowledge_search` liefert heute je Treffer `path`, `heading
 `rank`, `anchor` (k-playbook, `docs/mcp.md`). Die Felder von `search` sind entschieden
 („Entschieden am 2026-11-10“, 21, abgelöst durch „Entschieden am 2026-12-05“): `rank`, `name`,
 `title`, `description`, `section` mit `heading`, `headings` und `anchor`, `excerpt`, bei den
-besten Treffern `text` und `truncated`; ein Abschnitt je Dokument.
+besten Treffern `text` und `truncated`, seit 2026-12-08 wahlweise `also` (Liste aus `heading` und
+`anchor`); ein Abschnitt je Dokument.
 
 ### Der Index: FTS5 im Node (entschieden am 2026-10-16)
 
@@ -360,6 +401,14 @@ Abgleich die Zeilen schreibt — er passt immer zur Revision, ohne zweiten Speic
   schließt mit FTS5 `optimize` — ohne das zerfällt der Index in viele Segmente, und die Suche
   wird um ein Vielfaches langsamer. Im laufenden Abgleich legt der Node seit Task 051 ebenso
   zusammen (nächster Abschnitt).
+- **Seit Task 053 (2026-12-08):** dazu die FTS5-Tabelle `docs_fts` mit einer Zeile je Dokument,
+  der **document row**: nur `title`, `questions`, `description` und `hints`, ihre `rowid` ist die
+  des ersten Abschnitts des Dokuments. Geschrieben und gelöscht wird sie mit den Abschnitten des
+  Dokuments, `optimize` legt beide Tabellen zusammen. `sections.Version` 3; an der Zerlegung und
+  an `sections_fts` ändert sich nichts. Eine Replica der Fassung 2 bekommt die Tabelle mit dem
+  nächsten Abgleich (`apply` läuft je Antwort des Hubs, auch ohne Zeilen), sonst beim Leeren
+  oder Zusammenlegen; bis dahin fragt die Suche sie nicht (`hasDocumentRows`) und ordnet wie
+  vorher.
 
 ### Zusammenlegen nach dem Abgleich (entschieden am 2026-12-07)
 
@@ -460,7 +509,11 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   beides zusammen als `queries`): n, Hit@1/3/5, MRR, Recall@5 und der Anteil mit Text (unten); je
   einmal mit und ohne Fälle, die die Doku nicht beantwortet (`unanswered`). Mit `-baseline
   <datei>` (eine frühere Ausgabe von `-out`) kommen die Differenzen und Gewinn und Verlust je Fall
-  dazu.
+  dazu. Seit Task 053 zwei Zählungen: streng (`first_rank`, Gold ist der Abschnitt des Treffers)
+  und mit Nachbarn (`first_rank_n`, Gold ist der Abschnitt des Treffers oder steht unter `also`;
+  eine zweite Tabelle, wenn `also` an ist), dazu die Länge der Antwort (`answer_bytes`): die
+  JSON-Ausgabe, wie das Werkzeug sie liefert, gebaut mit dessen Code (`mcpnode.SearchResultOf`,
+  `SearchOutputOf`), summiert über `question` und `multi`.
 - **Dev/Test-Split:** fest, je Sprache nach einem Hash der Fall-id geschichtet, 60 % dev
   (`-split dev|test|all`). Parameter werden nur auf dem Dev-Split gesucht (`-sweep`: Koordinatensuche
   über eine JSON-Liste von Parametern und Werten, nur mit `-split dev`); der Test-Split bestätigt
@@ -514,7 +567,8 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   Recall@5, die Abdeckung (Gold irgendwo in der Doku genannt, Obergrenze von A) und je Fall den
   ersten Rang je Weg; `-code-pool` schreibt die Top 10 aller Wege als Kandidaten je Fall für das
   Vorlabel, `-code-params` die freien Parameter (Suche für A als `doc_search`, Standard wie das
-  Werkzeug, seit Task 052; Suche für B, Gewicht und Tiefe der Vektorliste, Gewichte, Tiefe und k
+  Werkzeug, seit Task 052; Suche für B — seit Task 053 mit `doc_fields` `section` und ohne `also`,
+  wie davor gemessen —, Gewicht und Tiefe der Vektorliste, Gewichte, Tiefe und k
   der RRF von A mit C).
 - **Varianten der Doku und Zuordnungen (Task 049):** `-code-doc-variant <verzeichnis>` (nur unter
   `/tmp`) kopiert die Replica nach `<verzeichnis>.db`, ersetzt dort die gleichnamigen Dokumente
@@ -552,6 +606,25 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   der ganzen Zeile, eine abgespaltene Spalte mit dem Gewicht von `body` ändert keinen Rang, und die
   Felder des Dokuments zählen bei kurzen Abschnitten mehr. Messbericht in der Collection unter
   `results/2026-12-07-abschnittswahl/`.
+
+- **Verlust der Doku-Suche beheben (Task 053, 2026-12-08):** Zwei weitere Hebel, gleicher
+  Aufbau. (A) **doc fields**: der Rang der Felder des Dokuments aus der **document row**
+  (`doc_fields` `document`) statt aus der Zeile des Abschnitts. (B) **also**: ein Treffer nennt
+  weitere Abschnitte seines Dokuments nahe an seinem Wert in der Fusion, ohne Platz in der
+  Liste; gemessen in einer zweiten Zählung „mit Nachbarn“ und an der Länge der Antwort. Kriterien
+  auf allen Fällen: gegen die alte Fassung bei gleichen Parametern höchstens 0,04 darunter (mit
+  `also` in der Zählung mit Nachbarn), streng nicht unter den Werten davor, Weg A mindestens 26
+  von 45, Antwort höchstens 10 % länger. Hebel A allein holt streng `multi` MRR um 0,06 zurück
+  und bleibt unter der alten Fassung (`multi` −0,08 Hit@5, −0,10 MRR); Hebel B allein verfehlt
+  in der Zählung mit Nachbarn knapp (`question` MRR −0,05); beide zusammen halten alles: mit
+  Nachbarn `question` −0,02 / −0,02 und `multi` +0,08 / 0,00 gegen die alte Fassung, Weg A 28 von
+  45, Antwort 4,5 % länger. Seitdem Standard: `doc_fields` `document`, `also` 0,3, `also_max` 1.
+  `near_best` bleibt Parameter (aus); ein dritter Weg für Hebel A (Mittelwert der Anteile über
+  die getroffenen Abschnitte eines Dokuments, ohne Schema) änderte keinen Rang eines
+  Gold-Abschnitts und ist wieder heraus. Die Zählung mit Nachbarn ist eine obere Schranke, bis
+  der Versuch mit einem Agenten sie stützt. Im Messprogramm bleibt die Suche über die
+  Code-Stücke (Weg B) bei den Werten davor: Mit der Dokumentzeile fiele sie von 23 auf 21 von
+  45. Messbericht in der Collection unter `results/2026-12-08-doku-suche-verlust/`.
 
 Regeln der Optimierschleife:
 

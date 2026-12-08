@@ -759,7 +759,7 @@ Ausführlich: [`konzept.md`](konzept.md).
   **document row** und ist in jedem Abschnitt des Dokuments gleich. `section` (bis Task 053):
   bm25 über die Zeile des Abschnitts, also mit der Länge seines Textes — ein kurzer Abschnitt
   bekommt daraus mehr; so ordnet die Suche auch, solange einer Replica die Dokumentzeilen noch
-  fehlen.
+  fehlen (nach einem Update bis zum nächsten Abgleich).
 - **document row** (Dokumentzeile) — eine Zeile je Dokument in der FTS5-Tabelle `docs_fts` der
   Replica (Task 053, `sections.Version` 3), nur mit den Feldern des Dokuments; ihr bm25-Rang
   hängt nicht an der Länge eines Abschnitts. **doc fields** `document` liest sie.

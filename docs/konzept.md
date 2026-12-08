@@ -2609,7 +2609,9 @@ unter „MCP Server Instructions“ im Kontext, ohne dass der Client etwas lesen
   dann `node sync` am Rechner des Nodes oder neu `node account setup`; `never_synced` mit `node
   sync` am Rechner des Nodes — auf einem reinen Client ruft `node sync` das Werkzeug `sync`, und
   das behebt `never_synced` nicht. Dazu `docs/` als durchsuchbares Wissen und der Verweis auf
-  die Doku im Repo, auf `main`.
+  die Doku im Repo, auf `main`. Seit Task 053 (2026-12-08) nennt der Satz zur Suche auch die
+  weiteren Abschnitte im Treffer (`also`), die `read` mit `section` liest; der Text hat damit
+  genau 2048 Bytes, ein weiterer Satz braucht eine Kürzung an anderer Stelle.
 - **Was bewusst nicht:** Einzelheiten der Werkzeuge (die stehen in ihren Beschreibungen),
   Tokens, Header-Namen, k-playbook. Jedes Werkzeug und jedes Kommando, das der Text nennt, steht
   in Backticks; ein Test prüft, dass es das Werkzeug bzw. das Kommando gibt.
@@ -2831,6 +2833,14 @@ nur Bezeichner) gehen per gewichteter RRF zusammen (`internal/fusion`). Neue Ein
 höchstens 8000); die besten drei Treffer tragen `text` und gegebenenfalls `truncated`. Von einem
 Dokument erscheint ein Abschnitt statt drei. Die Gewichte in `bm25()` sind neu gesetzt, der Index
 hat die Spalten `heading` und `idents` dazu (`sections.Version` 2).
+
+**Felder des Dokuments und weiterer Abschnitt im Treffer — entschieden am 2026-12-08 (Task
+053)** ([`indizierung.md`](indizierung.md), „Entschieden am 2026-12-08“). Der Rang der Felder
+des Dokuments kommt aus einer eigenen Zeile je Dokument (**document row**, `sections.Version` 3)
+und ist in jedem seiner Abschnitte gleich, statt mit der Länge des Abschnitts zu schwanken. Ein
+Treffer kann unter `also` einen weiteren Abschnitt seines Dokuments nennen (`heading`,
+`anchor`), der die Anfrage auch trifft, aber keinen Platz in der Liste hat; es bleibt bei einem
+Abschnitt je Dokument in der Liste.
 
 **`whoami` — festgelegt am 2026-09-26.** Ein Werkzeug für „wer bin ich“ und „wie steht der
 Node“; ein eigenes `status` brächte kaum mehr. Die Antwort:
@@ -3110,6 +3120,17 @@ sie auf den allgemeinen aufsetzen oder in k-playbook bleiben:
    −0,04 gegen die alte Fassung hält trotzdem keine Zeile (MRR −0,07); die Standardwerte bleiben,
    `near_best` steht als Parameter bereit (aus), die eigene Spalte ist zurückgenommen. Die Suche
    hängt damit nicht am Format der Listen. Messbericht unter `results/2026-12-07-abschnittswahl/`.
+   **Verlust behoben in der Zählung mit Nachbarn am 2026-12-08 (Task 053):** Zwei weitere Hebel
+   sind seitdem Standard. Die Felder des Dokuments zählen mit dem Rang einer eigenen Zeile je
+   Dokument (`doc_fields` `document`), und ein Treffer nennt einen weiteren Abschnitt seines
+   Dokuments, dessen Wert in der Fusion 0,3 des seinen erreicht (`also`). Zählt ein Treffer
+   auch, wenn der richtige Abschnitt unter `also` steht, liegt die neue Fassung der Code-Doku im
+   Wortlaut 0,02 unter der alten (Hit@5 und MRR) und mit Agentenanfrage und Wortlaut gleichauf
+   oder darüber (+0,08, 0,00); Fragen zum Code bleiben bei 0,62, die Antwort wird 4,5 % länger.
+   In der strengen Zählung bleibt sie darunter (Wortlaut −0,04 und −0,05, Agentenanfrage mit
+   Wortlaut −0,08 und −0,10, vorher −0,08 und −0,15). Die Zählung mit Nachbarn ist eine obere
+   Schranke: Sie gilt nur, wenn ein Agent den genannten Abschnitt liest, und das misst erst der
+   Versuch mit einem Agenten. Messbericht unter `results/2026-12-08-doku-suche-verlust/`.
 
 ## Offene Punkte
 
