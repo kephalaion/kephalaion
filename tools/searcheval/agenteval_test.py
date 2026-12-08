@@ -3,6 +3,7 @@
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -25,6 +26,7 @@ CHUNKS = [
 class AgentEvalTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
         p = os.path.join(self.dir, "chunks.jsonl")
         with open(p, "w") as f:
             for c in CHUNKS:
@@ -149,6 +151,7 @@ class AgentRunTest(unittest.TestCase):
 
     def test_spent(self):
         root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         for stage, cost in (("3", 1.25), ("3", 0.5), ("2", 9.0)):
             d = tempfile.mkdtemp(dir=os.makedirs(os.path.join(root, f"stage{stage}"), exist_ok=True) or
                                  os.path.join(root, f"stage{stage}"))
