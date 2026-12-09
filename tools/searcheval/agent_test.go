@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/kephalaion/kephalaion/internal/node/mcpnode"
 )
 
 // Die Hülle lässt nur die eine Collection zu und read nur unter docs/.
@@ -100,7 +102,7 @@ func text(t *testing.T, r *mcp.CallToolResult) string {
 func TestKephProxy(t *testing.T) {
 	ctx := context.Background()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "h", Version: "0"}, nil)
-	if err := addKephProxy(ctx, srv, fakeNode(t), "hub:alpha"); err != nil {
+	if err := addKephProxy(ctx, srv, fakeNode(t), "hub:alpha", false); err != nil {
 		t.Fatal(err)
 	}
 	agent := connect(t, srv)
@@ -126,6 +128,137 @@ func TestKephProxy(t *testing.T) {
 	r, err = agent.CallTool(ctx, &mcp.CallToolParams{Name: "read", Arguments: map[string]any{"name": "x.jsonl", "collection": "hub:beta"}})
 	if err != nil || !r.IsError || !strings.HasPrefix(text(t, r), "abgelehnt") {
 		t.Errorf("fremde Collection: %v %v", r, err)
+	}
+}
+
+// Erfundene Texte in der Form der Texte des Nodes zu also.
+const (
+	fakeSearchDesc = "Suche über docs/. Die besten drei tragen text. Ein Treffer kann unter also einen weiteren " +
+		"Abschnitt nennen (heading, anchor), der die Anfrage auch trifft: Oft steht die Antwort dort. read mit name " +
+		"und section.anchor (oder dem anchor aus also) nur für Gekürztes. Ohne Treffer: hint auf docs/index.md."
+	fakeInstructions = "Alpha ist eine Ablage.\n\nSuchen: `search` mit queries; die besten Treffer tragen ihren " +
+		"Text, sonst `read` mit section, auch für weitere Abschnitte im Treffer (also). Überblick: `docs/index.md`." +
+		"\n\nSchreiben geht über `write`."
+	fakeAnswer = `{"results":[{"address":"hub:alpha","hits":[{"rank":1,"name":"docs/a.md","section":{"anchor":"x"},` +
+		`"also":[{"heading":"Y","anchor":"y"}],"text":"<b>also</b> hier"}]}]}`
+)
+
+// withoutAlso nimmt Satzteil, Klammer und Satz zu also; die Anleitung wird
+// auf den ersten Absatz und „Suchen:“ gekürzt, in beiden Sätzen gleich.
+func TestWithoutAlso(t *testing.T) {
+	got, err := withoutAlso(fakeSearchDesc)
+	want := "Suche über docs/. Die besten drei tragen text. read mit name und section.anchor nur für Gekürztes. " +
+		"Ohne Treffer: hint auf docs/index.md."
+	if err != nil || got != want {
+		t.Errorf("Beschreibung:\n%q\n%v", got, err)
+	}
+	full, err := kephInstructions(fakeInstructions, false)
+	if err != nil || strings.Contains(full, "write") || !strings.Contains(full, "(also)") {
+		t.Errorf("Anleitung D2: %q %v", full, err)
+	}
+	short, err := kephInstructions(fakeInstructions, true)
+	want = "Alpha ist eine Ablage.\n\nSuchen: `search` mit queries; die besten Treffer tragen ihren Text, sonst " +
+		"`read` mit section. Überblick: `docs/index.md`."
+	if err != nil || short != want {
+		t.Errorf("Anleitung D1:\n%q\n%v", short, err)
+	}
+	if _, err := kephInstructions("nur ein Absatz", false); err == nil {
+		t.Error("Anleitung ohne „Suchen:“ nicht erkannt")
+	}
+	// Die Anleitung dieses Nodes: also lässt sich sauber herausnehmen.
+	real, err := kephInstructions(mcpnode.Instructions(), true)
+	if err != nil || alsoWord.MatchString(real) || !strings.Contains(real, "`read` mit section") {
+		t.Errorf("Anleitung des Nodes ohne also: %q %v", real, err)
+	}
+	if _, err := withoutAlso("Also bleibt (also nicht)"); err != nil {
+		t.Errorf("Satz und Klammer: %v", err)
+	}
+}
+
+// Das Ausgabeschema verliert also unter properties und required.
+func TestSchemaWithoutAlso(t *testing.T) {
+	in := map[string]any{"type": "object", "properties": map[string]any{"hits": map[string]any{"type": "array",
+		"items": map[string]any{"type": "object", "required": []any{"rank", "also"}, "properties": map[string]any{
+			"rank": map[string]any{"type": "integer"},
+			"also": map[string]any{"type": "array", "description": "weitere Abschnitte"}}}}}}
+	out, err := schemaWithoutAlso(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(out)
+	if strings.Contains(string(b), "also") || !strings.Contains(string(b), `"required":["rank"]`) {
+		t.Errorf("Schema: %s", b)
+	}
+	if out, err := schemaWithoutAlso(nil); out != nil || err != nil {
+		t.Errorf("ohne Schema: %v %v", out, err)
+	}
+}
+
+// fakeSearchNode ist ein Node, dessen search eine Antwort mit also gibt.
+func fakeSearchNode(t *testing.T) *mcp.ClientSession {
+	t.Helper()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "node", Version: "0"}, nil)
+	in := json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"},"collection":{"type":"string"},"name":{"type":"string"}}}`)
+	out := json.RawMessage(`{"type":"object","properties":{"results":{"type":"array","items":{"type":"object","properties":` +
+		`{"hits":{"type":"array","items":{"type":"object","properties":{"rank":{"type":"integer"},` +
+		`"also":{"type":"array","description":"weitere Abschnitte (also)"}}}}}}}}}`)
+	srv.AddTool(&mcp.Tool{Name: "search", Description: fakeSearchDesc, InputSchema: in, OutputSchema: out},
+		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			var v any
+			_ = json.Unmarshal([]byte(fakeAnswer), &v)
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fakeAnswer}}, StructuredContent: v}, nil
+		})
+	srv.AddTool(&mcp.Tool{Name: "read", Description: "liest", InputSchema: in},
+		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "also im Dokument"}}}, nil
+		})
+	return connect(t, srv)
+}
+
+// D1 und D2: gleiche Antwort bis auf also; in D1 nennen weder Beschreibung
+// noch Ausgabeschema noch Antwort also, read bleibt unverändert.
+func TestKephProxyAlso(t *testing.T) {
+	ctx := context.Background()
+	answers := map[bool]string{}
+	for _, noAlso := range []bool{false, true} {
+		srv := mcp.NewServer(&mcp.Implementation{Name: "h", Version: "0"}, nil)
+		if err := addKephProxy(ctx, srv, fakeSearchNode(t), "hub:alpha", noAlso); err != nil {
+			t.Fatal(err)
+		}
+		agent := connect(t, srv)
+		tools, err := agent.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tl := range tools.Tools {
+			b, _ := json.Marshal(tl)
+			if tl.Name == "search" && alsoWord.Match(b) == noAlso {
+				t.Errorf("noAlso %v: %s", noAlso, b)
+			}
+		}
+		r, err := agent.CallTool(ctx, &mcp.CallToolParams{Name: "search", Arguments: map[string]any{"query": "x"}})
+		if err != nil || r.IsError {
+			t.Fatalf("search: %v %v", r, err)
+		}
+		answers[noAlso] = text(t, r)
+		sc, _ := json.Marshal(r.StructuredContent)
+		if string(sc) != answers[noAlso] {
+			t.Errorf("strukturiert anders als Text:\n%s\n%s", sc, answers[noAlso])
+		}
+		r, err = agent.CallTool(ctx, &mcp.CallToolParams{Name: "read", Arguments: map[string]any{"name": "docs/a.md"}})
+		if err != nil || text(t, r) != "also im Dokument" {
+			t.Errorf("read: %v %v", r, err)
+		}
+	}
+	if strings.Contains(answers[true], `"also"`) || !strings.Contains(answers[false], `"also":[{`) {
+		t.Errorf("Antworten:\nD2 %s\nD1 %s", answers[false], answers[true])
+	}
+	var d1, d2 any
+	_ = json.Unmarshal([]byte(answers[true]), &d1)
+	_ = json.Unmarshal([]byte(answers[false]), &d2)
+	dropKey(d2, "also")
+	if !reflect.DeepEqual(d1, d2) || !strings.Contains(answers[true], `\u003cb\u003ealso\u003c/b\u003e hier`) {
+		t.Errorf("D1 weicht außer also ab:\n%s\n%s", answers[true], answers[false])
 	}
 }
 

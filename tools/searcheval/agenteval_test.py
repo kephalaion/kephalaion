@@ -4,6 +4,7 @@
 import json
 import os
 import shutil
+import statistics
 import sys
 import tempfile
 import unittest
@@ -115,6 +116,104 @@ class AgentEvalTest(unittest.TestCase):
         self.assertAlmostEqual(a["wall_p95"], 29.0)
 
 
+def search_output(hits):
+    """Eine erfundene Antwort von search als Text, hits: (name, anchor, also oder None)."""
+    out = []
+    for name, anchor, also in hits:
+        h = {"rank": len(out) + 1, "name": name, "section": {"anchor": anchor}}
+        if also is not None:
+            h["also"] = [{"heading": a.upper(), "anchor": a} for a in also]
+        out.append(h)
+    return json.dumps({"results": [{"address": "hub:alpha", "hits": out}]})
+
+
+class DocEvalTest(unittest.TestCase):
+    GOLD = [{"doc": "docs/manual/kasse.md", "anchor": "rabatt", "grade": 2},
+            {"doc": "docs/manual/kasse.md", "anchor": "storno", "grade": 1}]
+
+    def test_parse_doc_answer(self):
+        text = ("<answer>1. x.md | a</answer> dann\n<answer>\n1. `docs/manual/kasse.md` | `#rabatt`\n"
+                "2) docs/manual/lager.md#bestand\n- 3. ./docs/a.md | b\n4. docs/zu.md | viel\n</answer>")
+        self.assertEqual(agenteval.parse_doc_answer(text), [
+            {"doc": "docs/manual/kasse.md", "anchor": "rabatt"},
+            {"doc": "docs/manual/lager.md", "anchor": "bestand"},
+            {"doc": "docs/a.md", "anchor": "b"},
+        ])
+        self.assertIsNone(agenteval.parse_doc_answer("ohne Block"))
+
+    def test_score_doc(self):
+        cands = [{"doc": "docs/manual/lager.md", "anchor": "rabatt"},
+                 {"doc": "docs/manual/kasse.md", "anchor": "zahlung"},
+                 {"doc": "docs/manual/kasse.md", "anchor": "storno"}]
+        self.assertEqual(agenteval.score_doc(cands, self.GOLD), (3, 2))
+        self.assertEqual(agenteval.score_doc([], self.GOLD), (0, 0))
+
+    def test_also_usage(self):
+        calls = [
+            {"name": "mcp__k__read", "input": {"name": "docs/manual/kasse.md", "section": "rabatt"}, "error": False},
+            {"name": "mcp__k__search", "input": {"query": "x"}, "error": False,
+             "output": search_output([("docs/manual/kasse.md", "zahlung", ["rabatt"]), ("docs/b.md", "c", None)])},
+            {"name": "mcp__k__read", "input": {"name": "docs/manual/kasse.md", "section": "rabatt"}, "error": False},
+            {"name": "mcp__k__read", "input": {"name": "docs/b.md", "section": "c"}, "error": False},
+            {"name": "mcp__k__search", "input": {"query": "y"}, "error": True, "output": "abgelehnt"},
+        ]
+        use = agenteval.also_usage(calls, self.GOLD, "mcp__k__search", "mcp__k__read")
+        # Das erste read kam vor der Antwort mit also und zählt nicht.
+        self.assertEqual(use, {"reads": 3, "also_reads": 1, "gold_in_also": True, "also_field": True})
+        calls[1]["output"] = search_output([("docs/manual/kasse.md", "zahlung", None)])
+        use = agenteval.also_usage(calls, self.GOLD, "mcp__k__search", "mcp__k__read")
+        self.assertEqual(use, {"reads": 3, "also_reads": 0, "gold_in_also": False, "also_field": False})
+
+    def test_evaluate_doc_run(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        setup = {"root": "/w/leer", "answer": "doc", "sets": {"D1": {"no_also": True}, "D2": {}},
+                 "rules": {"forbidden": ["/w/eval"], "keph_tools": ["mcp__k__search", "mcp__k__read"],
+                           "keph_collection": "hub:alpha", "keph_read_prefix": "docs/"}}
+        case = {"id": "f1", "lang": "de", "gold": self.GOLD, "flags": ["unanswered"]}
+        events = [
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "mcp__k__search",
+                                                           "input": {"query": "x", "path": "docs/manual"}}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": [
+                {"type": "text", "text": search_output([("docs/manual/kasse.md", "zahlung", ["rabatt"])])}]}]}},
+            {"type": "result", "subtype": "success", "result": "<answer>1. docs/manual/kasse.md | rabatt</answer>",
+             "total_cost_usd": 0.1, "usage": {"input_tokens": 3, "cache_creation_input_tokens": 5,
+                                              "cache_read_input_tokens": 100, "output_tokens": 7}},
+        ]
+        p = os.path.join(d, "stream.jsonl")
+        with open(p, "w") as f:
+            for e in events:
+                f.write(json.dumps(e) + "\n")
+        init, calls, result = agenteval.parse_stream(p)
+        meta = {"case": "f1", "set": "D2", "model": "m", "status": "ok", "split": "test"}
+        r = agenteval.evaluate_doc_run(meta, setup, case, init, calls, result)
+        self.assertEqual((r["rank_section"], r["rank_doc"], r["valid"], r["gold_in_also"]), (1, 1, True, True))
+        self.assertEqual((r["tokens_nocache"], r["tokens_total"], r["unanswered"], r["split"]), (15, 115, True, "test"))
+        # Im Satz ohne also ist eine Antwort mit also ein ungültiger Lauf.
+        r = agenteval.evaluate_doc_run(dict(meta, set="D1"), setup, case, init, calls, result)
+        self.assertEqual((r["valid"], r["rank_section"]), (False, 0))
+        # search mit path außerhalb von docs/ ist ungültig.
+        calls[0]["input"]["path"] = "results"
+        r = agenteval.evaluate_doc_run(meta, setup, case, init, calls, result)
+        self.assertFalse(r["valid"])
+
+    def test_paired_flips_threshold(self):
+        def row(case, s, rank):
+            return {"case": case, "set": s, "rank_section": rank, "rank_doc": rank, "tokens_nocache": 100 + rank}
+        a = [row("f1", "D1", 1), row("f2", "D1", 0), row("f3", "D1", 2), row("f4", "D1", 0)]
+        b = [row("f1", "D2", 0), row("f2", "D2", 3), row("f3", "D2", 1), row("f4", "D2", 1)]
+        p = agenteval.paired(a, b)
+        self.assertEqual((p["n"], p["wins"], p["losses"], p["net"]), (4, ["f2", "f4"], ["f1"], 1))
+        self.assertEqual(agenteval.paired(a, b, only={"f1"})["net"], -1)
+        r2 = [row("f1", "D1", 0), row("f3", "D1", 2)]
+        self.assertEqual(agenteval.flips(a, r2), (1, 2))
+        # S = ⌈2·√max(n·p, G+V)⌉: 49·(1/24) ≈ 2,04 gegen G+V = 3.
+        self.assertEqual(agenteval.threshold(49, 1 / 24, 2, 1), 4)
+        self.assertEqual(agenteval.threshold(4, 0.0, 0, 0), 1)
+        self.assertAlmostEqual(agenteval.median_ratio(a, b), statistics.median([100 / 101, 103 / 100, 101 / 102,
+                                                                                 101 / 100]))
+
+
 class AgentRunTest(unittest.TestCase):
     SETUP = {"root": "/w/repo", "claude": "claude", "effort": "medium",
              "prompt": "Frage: {question}\nWerkzeuge:\n{tools}\nEnde",
@@ -134,6 +233,13 @@ class AgentRunTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--max-budget-usd") + 1], "1.5")
         self.assertEqual(cmd[cmd.index("--effort") + 1], "medium")
         self.assertIn("--strict-mcp-config", cmd)
+        self.assertNotIn("--restricted", cmd)
+        # Ohne eingebaute Werkzeuge: --tools leer, mit restricted.
+        setup = dict(self.SETUP, restricted=True,
+                     sets={"D9": {"tools": [], "mcp": "/w/mcp.json", "allowed": ["mcp__k__search", "mcp__k__read"]}})
+        cmd = agentrun.command_for(setup, "D9", "m", 1.0)
+        self.assertEqual(cmd[cmd.index("--tools") + 1], "")
+        self.assertIn("--restricted", cmd)
 
     def test_clean_env(self):
         old = dict(os.environ)

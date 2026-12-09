@@ -215,6 +215,8 @@ func main() {
 	flag.StringVar(&ac.kephURL, "agent-keph-url", "", "Hülle: MCP-Endpunkt des Nodes; ohne: kein search/read")
 	flag.StringVar(&ac.kephHeaders, "agent-keph-headers", "", "Hülle: Befehl, der die Header als JSON ausgibt (wie headersHelper)")
 	flag.StringVar(&ac.kephCollection, "agent-keph-collection", "", "Hülle: die einzige zugelassene Collection (<hub>:<collection>)")
+	flag.BoolVar(&ac.kephNoAlso, "agent-keph-no-also", false,
+		"Hülle: also abschalten (Beschreibung und Ausgabeschema von search, Antwort, Anleitung)")
 	flag.Parse()
 	if *agentMCP || ac.warm {
 		if *agentChunks != "" {

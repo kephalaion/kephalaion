@@ -11,7 +11,10 @@ package main
 //     im Versuch keine andere Collection ansprechen (etwa die mit dem
 //     Goldset). Die Header holt die Hülle selbst über den Befehl, den auch
 //     headersHelper in der Konfiguration des Assistenten nennt; sie gibt
-//     sie nie aus.
+//     sie nie aus. Sie gibt die Anleitung des Nodes weiter, gekürzt auf den
+//     Teil zu search und read (Task 055), und kann den weiteren Abschnitt
+//     im Treffer (also) ganz abschalten: in der Beschreibung von search, im
+//     Ausgabeschema, in der Antwort und in der Anleitung.
 //   - code_search: Vektorsuche über Code-Stücke (codechunks.py, dazu Stücke
 //     aus Zuordnungen der Art mapped), eingebettet über den Embedding-Dienst
 //     wie in der Messung (vectors.go), per Kosinus, mehrere Formulierungen
@@ -25,6 +28,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +45,9 @@ type agentConfig struct {
 	// die Header als JSON-Objekt ausgibt (wie headersHelper), kephCollection
 	// die einzige zugelassene Collection (<hub>:<collection>).
 	kephURL, kephHeaders, kephCollection string
+	// kephNoAlso schaltet also ab: Der Agent sieht das Feld und den Text
+	// dazu nirgends (Satz D1 in Task 055).
+	kephNoAlso bool
 	// chunks sind JSONL-Dateien mit Code-Stücken; ohne: kein code_search.
 	chunks []string
 	embed  embedConfig
@@ -75,17 +82,30 @@ func runAgent(cfg agentConfig) error {
 			len(cs.x.keys), cs.emb.fresh, cs.emb.cached, cs.x.dims(), time.Since(start).Seconds())
 		return nil
 	}
-	srv := mcp.NewServer(&mcp.Implementation{Name: agentServerName, Version: agentServerVersion}, nil)
+	var up *mcp.ClientSession
+	var opts *mcp.ServerOptions
 	if cfg.kephURL != "" {
 		if cfg.kephCollection == "" {
 			return errors.New("-agent-keph-collection fehlt")
 		}
-		up, err := connectKeph(ctx, cfg.kephURL, cfg.kephHeaders)
-		if err != nil {
+		var err error
+		if up, err = connectKeph(ctx, cfg.kephURL, cfg.kephHeaders); err != nil {
 			return err
 		}
 		defer up.Close()
-		if err := addKephProxy(ctx, srv, up, cfg.kephCollection); err != nil {
+		var full string
+		if r := up.InitializeResult(); r != nil {
+			full = r.Instructions
+		}
+		instr, err := kephInstructions(full, cfg.kephNoAlso)
+		if err != nil {
+			return err
+		}
+		opts = &mcp.ServerOptions{Instructions: instr}
+	}
+	srv := mcp.NewServer(&mcp.Implementation{Name: agentServerName, Version: agentServerVersion}, opts)
+	if up != nil {
+		if err := addKephProxy(ctx, srv, up, cfg.kephCollection, cfg.kephNoAlso); err != nil {
 			return err
 		}
 	}
@@ -154,8 +174,10 @@ type toolCaller interface {
 }
 
 // addKephProxy bietet search und read des Nodes an, mit Beschreibung und
-// Schemata wie dort; jeder Aufruf geht durch kephGuard.
-func addKephProxy(ctx context.Context, srv *mcp.Server, up toolCaller, collection string) error {
+// Schemata wie dort; jeder Aufruf geht durch kephGuard. Die Antwort von
+// search geht in jedem Fall durch searchAnswer; mit noAlso verlieren
+// Beschreibung, Ausgabeschema und Antwort von search alles zu also.
+func addKephProxy(ctx context.Context, srv *mcp.Server, up toolCaller, collection string, noAlso bool) error {
 	res, err := up.ListTools(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("Werkzeuge des Nodes: %w", err)
@@ -167,8 +189,20 @@ func addKephProxy(ctx context.Context, srv *mcp.Server, up toolCaller, collectio
 		}
 		found++
 		name := t.Name
-		srv.AddTool(&mcp.Tool{Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: t.InputSchema,
-			OutputSchema: t.OutputSchema, Annotations: t.Annotations},
+		desc, out := t.Description, t.OutputSchema
+		if noAlso && name == kephToolSearch {
+			if desc, err = withoutAlso(desc); err != nil {
+				return fmt.Errorf("Beschreibung von search: %w", err)
+			}
+			if out, err = schemaWithoutAlso(out); err != nil {
+				return fmt.Errorf("Ausgabeschema von search: %w", err)
+			}
+		}
+		if noAlso && (alsoWord.MatchString(desc) || alsoWord.MatchString(fmt.Sprint(t.InputSchema))) {
+			return fmt.Errorf("%s nennt also auch nach dem Abschalten", name)
+		}
+		srv.AddTool(&mcp.Tool{Name: t.Name, Title: t.Title, Description: desc, InputSchema: t.InputSchema,
+			OutputSchema: out, Annotations: t.Annotations},
 			func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				args := map[string]any{}
 				if len(req.Params.Arguments) > 0 {
@@ -179,7 +213,15 @@ func addKephProxy(ctx context.Context, srv *mcp.Server, up toolCaller, collectio
 				if msg := kephGuard(name, args, collection); msg != "" {
 					return toolError(msg), nil
 				}
-				return up.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+				res, err := up.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+				if err != nil || name != kephToolSearch {
+					return res, err
+				}
+				if res, err = searchAnswer(res, noAlso); err != nil {
+					fmt.Fprintln(os.Stderr, "search:", err)
+					return toolError("Antwort von search nicht lesbar"), nil
+				}
+				return res, nil
 			})
 	}
 	if found != 2 {
@@ -213,6 +255,170 @@ func kephGuard(tool string, args map[string]any, collection string) string {
 		return "abgelehnt: in diesem Aufbau liest read nur Dokumente unter docs/"
 	}
 	return ""
+}
+
+// alsoWord findet das Wort also, den Namen des Feldes (Task 053), auch in
+// einem Satz über das Feld.
+var alsoWord = regexp.MustCompile(`(?i)\balso\b`)
+
+var (
+	// alsoClause ist ein Satzteil nach einem Komma, der mit „(also)“ endet.
+	alsoClause = regexp.MustCompile(`,[^,.;:()]*\(also\)`)
+	// alsoParen ist eine Klammer, die also nennt.
+	alsoParen = regexp.MustCompile(`\s*\([^()]*\balso\b[^()]*\)`)
+)
+
+// withoutAlso nimmt aus einem Text alles zu also: einen Satzteil, der mit
+// „(also)“ endet, eine Klammer, die also nennt, und danach jeden Satz, der
+// es noch nennt. Bleibt das Wort stehen, ist das ein Fehler: Der Text des
+// Nodes hat sich geändert, und die Hülle schaltet also nicht mehr sauber ab.
+func withoutAlso(text string) (string, error) {
+	s := alsoClause.ReplaceAllString(text, "")
+	s = alsoParen.ReplaceAllString(s, "")
+	var b strings.Builder
+	for _, sentence := range strings.SplitAfter(s, ". ") {
+		if !alsoWord.MatchString(sentence) {
+			b.WriteString(sentence)
+		}
+	}
+	s = strings.TrimRight(b.String(), " ")
+	if alsoWord.MatchString(s) {
+		return "", errors.New("also lässt sich nicht aus dem Text nehmen")
+	}
+	return s, nil
+}
+
+// kephInstructions kürzt die Anleitung des Nodes auf den Teil zu search und
+// read: den ersten Absatz (was Kephalaion ist) und den Absatz „Suchen:“.
+// Die übrigen Absätze nennen Werkzeuge, die der Agent nicht hat. Mit noAlso
+// ohne den Teil zu also.
+func kephInstructions(full string, noAlso bool) (string, error) {
+	paras := strings.Split(strings.TrimSpace(full), "\n\n")
+	var search string
+	for _, p := range paras {
+		if strings.HasPrefix(p, "Suchen:") {
+			search = p
+			break
+		}
+	}
+	if search == "" {
+		return "", errors.New("Anleitung des Nodes ohne den Absatz „Suchen:“")
+	}
+	out := paras[0] + "\n\n" + search
+	if noAlso {
+		return withoutAlso(out)
+	}
+	return out, nil
+}
+
+// dropKey nimmt key aus jedem Objekt in v, auch verschachtelt.
+func dropKey(v any, key string) {
+	switch x := v.(type) {
+	case map[string]any:
+		delete(x, key)
+		for _, e := range x {
+			dropKey(e, key)
+		}
+	case []any:
+		for _, e := range x {
+			dropKey(e, key)
+		}
+	}
+}
+
+// schemaWithoutAlso ist das Ausgabeschema von search ohne die Eigenschaft
+// also, auch nicht unter required, und ohne Text zu also in den
+// Beschreibungen.
+func schemaWithoutAlso(schema any) (any, error) {
+	if schema == nil {
+		return nil, nil
+	}
+	b, err := json.Marshal(schema)
+	if err != nil {
+		return nil, err
+	}
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, err
+	}
+	var walk func(v any) error
+	walk = func(v any) error {
+		switch x := v.(type) {
+		case map[string]any:
+			if p, ok := x["properties"].(map[string]any); ok {
+				delete(p, "also")
+			}
+			if r, ok := x["required"].([]any); ok {
+				keep := []any{}
+				for _, e := range r {
+					if e != "also" {
+						keep = append(keep, e)
+					}
+				}
+				x["required"] = keep
+			}
+			if d, ok := x["description"].(string); ok && alsoWord.MatchString(d) {
+				d, err := withoutAlso(d)
+				if err != nil {
+					return err
+				}
+				x["description"] = d
+			}
+			for _, e := range x {
+				if err := walk(e); err != nil {
+					return err
+				}
+			}
+		case []any:
+			for _, e := range x {
+				if err := walk(e); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(v); err != nil {
+		return nil, err
+	}
+	if b, _ = json.Marshal(v); alsoWord.Match(b) {
+		return nil, errors.New("also bleibt im Schema")
+	}
+	return v, nil
+}
+
+// searchAnswer gibt die Antwort von search in beiden Sätzen gleich weiter:
+// der Text (JSON) gelesen und mit json.Marshal neu geschrieben, die
+// strukturierte Antwort aus demselben Wert. Mit noAlso fehlt das Feld also
+// in beiden. Eine Fehlerantwort geht unverändert weiter.
+func searchAnswer(res *mcp.CallToolResult, noAlso bool) (*mcp.CallToolResult, error) {
+	if res == nil || res.IsError {
+		return res, nil
+	}
+	if len(res.Content) != 1 {
+		return nil, fmt.Errorf("%d Inhalte statt einem", len(res.Content))
+	}
+	tc, ok := res.Content[0].(*mcp.TextContent)
+	if !ok {
+		return nil, errors.New("Inhalt ist kein Text")
+	}
+	var v any
+	if err := json.Unmarshal([]byte(tc.Text), &v); err != nil {
+		return nil, err
+	}
+	if noAlso {
+		dropKey(v, "also")
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var sc any
+	if err := json.Unmarshal(b, &sc); err != nil {
+		return nil, err
+	}
+	return &mcp.CallToolResult{Meta: res.Meta, Content: []mcp.Content{&mcp.TextContent{Text: string(b)}},
+		StructuredContent: sc}, nil
 }
 
 func toolError(msg string) *mcp.CallToolResult {

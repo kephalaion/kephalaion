@@ -9,7 +9,11 @@ Arbeitsverzeichnis des Agenten (root), der Auftrag (prompt mit {question}
 und {tools}), je Satz die eingebauten Werkzeuge, die MCP-Konfiguration, die
 erlaubten Werkzeuge, ein Satz je Werkzeug für den Auftrag, Plugin-
 Verzeichnisse und Pfade für PATH; dazu für alle Sätze deny, weitere Regeln
-für --disallowedTools (etwa Read(//pfad/**) für Orte außerhalb der Kopie). Die Auswertung macht agenteval.py.
+für --disallowedTools (etwa Read(//pfad/**) für Orte außerhalb der Kopie),
+und restricted (--restricted: keine Werkzeuge, die Befehle ausführen, Datei-
+werkzeuge nur im Arbeitsverzeichnis). Ohne eingebaute Werkzeuge (tools leer)
+ist root ein leeres Verzeichnis und der Agent hat nur die MCP-Werkzeuge
+seines Satzes (Task 055). Die Auswertung macht agenteval.py.
 
 Nur Python 3 mit Standardbibliothek. Zwei Befehle:
 
@@ -72,6 +76,8 @@ def command_for(setup, set_name, model, budget):
            "--max-budget-usd", str(budget)]
     if setup.get("effort"):
         cmd += ["--effort", setup["effort"]]
+    if setup.get("restricted"):
+        cmd.append("--restricted")
     for d in s.get("plugin_dirs", []):
         cmd += ["--plugin-dir", d]
     return cmd
