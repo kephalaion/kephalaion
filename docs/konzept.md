@@ -3129,8 +3129,8 @@ sie auf den allgemeinen aufsetzen oder in k-playbook bleiben:
    oder darüber (+0,08, 0,00); Fragen zum Code bleiben bei 0,62, die Antwort wird 4,5 % länger.
    In der strengen Zählung bleibt sie darunter (Wortlaut −0,04 und −0,05, Agentenanfrage mit
    Wortlaut −0,08 und −0,10, vorher −0,08 und −0,15). Die Zählung mit Nachbarn ist eine obere
-   Schranke: Sie gilt nur, wenn ein Agent den genannten Abschnitt liest, und das misst erst der
-   Versuch mit einem Agenten. Messbericht unter `results/2026-12-08-doku-suche-verlust/`.
+   Schranke für die Suche allein: Sie gilt nur, wenn ein Agent den genannten Abschnitt liest;
+   der Versuch mit dem Agenten (Task 055, unten) zeigt, dass er auch ohne ihn trifft. Messbericht unter `results/2026-12-08-doku-suche-verlust/`.
    **Versuch mit dem Agenten am 2026-12-08 (Task 054): Vektoren über Code und LSP werden für
    Agenten nicht gebaut.** Ein isolierter Agent (Claude Code headless, Sonnet) beantwortete jede
    der 45 Fragen zum Code in einer Kopie des Repos mit einem von vier **tool set**s: nur Read,
@@ -3145,6 +3145,16 @@ sie auf den allgemeinen aufsetzen oder in k-playbook bleiben:
    für eine Suche ohne Agenten; für Agenten mit Grep ist das Goldset nahe an der Decke, schwerere
    Fragen (Begriffe der Oberfläche) bleiben der Rest. Gemessen gegen Node v0.7.1, also ohne
    `also`. Messbericht unter `results/2026-12-08-agent-code-werkzeuge/`.
+   **Versuch mit dem Agenten auf dem Doku-Goldset am 2026-12-09 (Task 055): `also` bleibt
+   Standard, der Agent gleicht aus.** Ein isolierter Agent mit nur `search` und `read` (Node
+   v0.8.0, Collection fest) beantwortete die 49 Fragen des Doku-Goldsets je ohne `also` (D1) und
+   mit (D2). Sonnet trifft Hit@3 Abschnitt 0,90 und 0,94, netto +2 im Rauschen, bei 4 % mehr
+   Tokens; Opus auf dem Test-Split in beiden Sätzen alle 20. Die vier Fälle, die nur in der
+   Zählung mit Nachbarn treffen, trifft der Agent auch ohne `also`. Den Abschnitt unter `also`
+   liest Sonnet in 6 % der Läufe, Opus in einem Viertel, ohne dass es trägt. Die Suche allein
+   trifft auf demselben Stand 0,63 streng und 0,71 mit Nachbarn: Für Agenten sind beide
+   Zählungen eine untere Schranke. Nicht gemessen ist das Kriterium aus Task 053 gegen die alte
+   Fassung der Code-Doku. Messbericht unter `results/2026-12-09-agent-doku-also/`.
 
 ## Offene Punkte
 

@@ -226,8 +226,10 @@ gewählt (siehe „Suche messen“). Ergänzt die Entscheidungen vom 2026-12-05.
   bleibt aber unter der alten. Das Kriterium des Tasks hält erst in der Zählung mit Nachbarn
   (Gold ist der Abschnitt des Treffers oder steht unter `also`). Sie ist eine obere Schranke: Sie
   setzt voraus, dass ein Agent den genannten Abschnitt liest, und rund sechs von zehn Treffern
-  nennen einen. Ob Agenten das tun, ist nicht gemessen: Der Versuch mit dem Agenten (Task 054)
-  lief gegen einen Node ohne `also`.
+  nennen einen. Der Versuch mit dem Agenten auf dem Doku-Goldset (Task 055, unten) zeigt: Ein
+  Agent mit `search` und `read` liest den Abschnitt unter `also` selten (Sonnet in 6 % der
+  Läufe), trifft aber auch ohne ihn fast immer; `also` schadet nicht und bleibt Standard. Für
+  Agenten sind beide Zählungen eine untere Schranke.
 - **Index:** `sections.Version` 3 für die Tabelle `docs_fts`; `sections_fts` bleibt, wie sie ist.
   Der Node baut den Index beim nächsten Abgleich neu, auch wenn der nichts Neues bringt; bis
   dahin (etwa ohne Netz) ordnet die Suche wie vorher (`doc_fields` `section`).
@@ -639,8 +641,8 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   45, Antwort 4,5 % länger. Seitdem Standard: `doc_fields` `document`, `also` 0,3, `also_max` 1.
   `near_best` bleibt Parameter (aus); ein dritter Weg für Hebel A (Mittelwert der Anteile über
   die getroffenen Abschnitte eines Dokuments, ohne Schema) änderte keinen Rang eines
-  Gold-Abschnitts und ist wieder heraus. Die Zählung mit Nachbarn ist eine obere Schranke, bis
-  der Versuch mit einem Agenten sie stützt. Im Messprogramm bleibt die Suche über die
+  Gold-Abschnitts und ist wieder heraus. Die Zählung mit Nachbarn ist eine obere Schranke für
+  die Suche allein; für Agenten sind beide Zählungen eine untere (Task 055). Im Messprogramm bleibt die Suche über die
   Code-Stücke (Weg B) bei den Werten davor: Mit der Dokumentzeile fiele sie von 23 auf 21 von
   45. Messbericht in der Collection unter `results/2026-12-08-doku-suche-verlust/`.
 
@@ -679,6 +681,30 @@ Jede Änderung an Anfrage, Gewichtung oder Fusion von `search` wird gemessen, ni
   Code −0,02 bei −12 % Tokens, LSP +0,07 im Rauschen, ohne dass LSP die Gewinne bringt. Der Agent
   ruft die zusätzlichen Werkzeuge selten auf. Vektoren über Code und LSP werden für Agenten nicht
   gebaut. Messbericht in der Collection unter `results/2026-12-08-agent-code-werkzeuge/`.
+
+- **Versuch mit dem Agenten auf dem Doku-Goldset (Task 055, 2026-12-09):** Derselbe Aufbau, aber
+  der Agent hat nur `search` und `read` von Kephalaion (`--tools ""`, `--restricted`, leeres
+  Arbeitsverzeichnis) und beantwortet die Fragen des Doku-Goldsets mit höchstens drei
+  Abschnitten „Dokument | Anker“; zwei Sätze gegen denselben Node: D1 ohne `also`, D2 mit.
+  Neu im Messprogramm:
+  - `searcheval -agent-mcp` gibt die Anleitung des Nodes (Server-Instructions) weiter, gekürzt
+    auf den ersten Absatz und den Absatz „Suchen:“, und reicht die Antwort von `search` in
+    beiden Sätzen gleich weiter (Text und strukturierte Antwort aus demselben Wert).
+    `-agent-keph-no-also` nimmt `also` aus Beschreibung und Ausgabeschema von `search`, aus der
+    Anleitung und aus jeder Antwort; nennt danach noch etwas `also`, startet die Hülle nicht.
+  - `agentrun.py`: `restricted` im Setup setzt `--restricted`; ohne eingebaute Werkzeuge ist das
+    Arbeitsverzeichnis leer.
+  - `agenteval.py` mit `"answer": "doc"` im Setup: zählt Hit@1 und Hit@3 auf Ebene Abschnitt und
+    Dokument, je Sprache, mit und ohne Fälle mit `unanswered`; zählt `read` und `read` auf einen
+    Anker, den eine frühere Antwort unter `also` nannte. Ungültig ist dazu `search` mit `path`
+    außerhalb von `docs/` und in einem Satz mit `no_also` jede Antwort, die `also` trug.
+    `--chunks` braucht es dann nicht.
+  Ergebnis auf den 49 Fällen mit Gold (Sonnet, Gegenprobe Opus auf Test, Rauschen aus einer
+  Wiederholung): Hit@3 Abschnitt D1 0,90, D2 0,94, netto +2 im Rauschen (Schwelle 4), Tokens
+  +4 %; Opus trifft auf Test in beiden Sätzen alle 20. Auf den vier Fällen, die nur in der Zählung
+  mit Nachbarn treffen, trifft der Agent auch ohne `also`. Die Suche allein trifft auf demselben
+  Stand 0,63 streng und 0,71 mit Nachbarn. `also` bleibt Standard; der Agent gleicht aus.
+  Messbericht in der Collection unter `results/2026-12-09-agent-doku-also/`.
 
 Regeln der Optimierschleife:
 

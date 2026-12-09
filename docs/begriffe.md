@@ -797,7 +797,16 @@ Ausführlich: [`konzept.md`](konzept.md).
 - **tool set** (Werkzeugsatz) — im Versuch mit dem Agenten (Task 054) die Werkzeuge, die ein
   isolierter Agent in einem Lauf bekommt, etwa nur Read, Grep und Glob oder dazu **search** und
   `code_search` (Vektoren über **code chunk**s aus `searcheval -agent-mcp`) oder LSP. Steht in
-  einer Setup-Datei für `tools/searcheval/agentrun.py`; je Lauf genau ein Satz.
+  einer Setup-Datei für `tools/searcheval/agentrun.py`; je Lauf genau ein Satz. Im Versuch auf
+  dem Doku-Goldset (Task 055) zwei Sätze mit denselben Werkzeugen **search** und **read**: D1
+  ohne **also** (`-agent-keph-no-also`), D2 mit.
+- **with neighbours** (Zählung mit Nachbarn) — Zählregel des **searcheval** (Task 053): Ein
+  **hit** trifft, wenn Gold sein **section** ist oder unter **also** steht; „streng“ zählt nur
+  den Abschnitt des Treffers. Für die Suche allein eine obere Schranke; ein Agent mit **search**
+  und **read** trifft öfter als beide (Task 055).
+- **flip rate** (Kipprate) — im Versuch mit dem Agenten (Tasks 054, 055) der Anteil der Paare
+  aus Fall und **tool set**, deren Treffer zwischen zwei Läufen derselben Frage kippt; daraus
+  die Schwelle, ab der ein Unterschied zwischen zwei Sätzen nicht mehr im Rauschen liegt.
 - **list** — Werkzeug des Nodes: Inhalt eines Verzeichnisses aus der Replica, ohne Löschmarken
   und `SYSTEM:`-Namen; ohne `collection` die lesbaren Collections. Sortiert nach `name`,
   `created` oder `updated`, geblättert mit `limit` und `cursor`, gefiltert mit `mask`.
