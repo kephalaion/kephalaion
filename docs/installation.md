@@ -2158,6 +2158,23 @@ eigene Dateien für andere Supervisoren gibt es nicht. `kephalaion status` zeigt
 
 ## Für Automatisierung (Ansible, KI)
 
+### Dokumente am Hub nur anlegen
+
+`kephalaion hub doc put <collection> <name> --create [--file <pfad>]` liest den Inhalt
+wie `put` aus der Standardeingabe oder aus der angegebenen Datei. Der Hub prüft und legt
+in derselben Transaktion an. Ist der Name bereits durch ein lebendes Dokument belegt,
+ändert der Aufruf weder Inhalt noch Revision; eine Löschmarke hindert die Anlage nicht.
+
+| Exit-Code mit `--create` | Bedeutung |
+|---|---|
+| 0 | Dokument angelegt; Erfolgsmeldung wie bei `put` |
+| 1 | Betriebsfehler |
+| 2 | Aufruffehler |
+| 3 | Unbekannte Collection |
+| 4 | Name bereits belegt; die Meldung auf stderr nennt Collection und Namen |
+
+Ohne `--create` bleibt `put` ein Upsert; eine unbekannte Collection ergibt dort Exit 1.
+
 ### JSON-Listen am Hub
 
 Diese Befehle lesen als Admin am Hub direkt aus der Hub-Datenbank. Ohne `--json` geben

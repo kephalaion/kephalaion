@@ -765,8 +765,11 @@ Import nach team-x: 3 angelegt, 0 ersetzt, 0 unverändert, 0 übersprungen — R
 ```
 
 `hub doc put` legt ein Dokument an oder ersetzt es, der Inhalt kommt von der
-Standardeingabe oder aus `--file pfad`; unveränderter Inhalt zählt keine Revision. `hub doc
-get|list` lesen am Hub, `hub doc rm` löscht — es bleibt eine Löschmarke, die der Abgleich
+Standardeingabe oder aus `--file pfad`; unveränderter Inhalt zählt keine Revision.
+`hub doc put <collection> <name> --create` legt nur an, überschreibt nie und kann einen
+Namen nach dem Löschen wieder vergeben. Exit-Codes mit `--create`: 0 angelegt,
+1 Betriebsfehler, 2 Aufruffehler, 3 unbekannte Collection, 4 belegter Name.
+`hub doc get|list` lesen am Hub, `hub doc rm` löscht — es bleibt eine Löschmarke, die der Abgleich
 weitergibt. Namen mit dem Präfix `SYSTEM:` schreibt nur der Hub selbst.
 
 `node sync` fragt je gewünschter Collection alles seit dem letzten Stand ab, in Seiten; den

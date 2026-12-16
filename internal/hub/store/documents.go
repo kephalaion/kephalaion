@@ -215,12 +215,13 @@ func newDocTx(tx sqlitedb.Querier, by, account, carrier string) docTx {
 // Träger) an den Dokumenten einer vorhandenen Collection aus. In einer
 // Collection mit Quelle schreibt auch der Admin nicht (ErrForbidden).
 func (s *sqliteStore) writeDocs(ctx context.Context, collection string, fn func(w *docTx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	sqlTx, tx, err := s.begin(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
-	if err := requireCollection(ctx, tx, collection); err != nil {
+	defer func() { _ = sqlTx.Rollback() }()
+	res, err := tx.ExecContext(ctx, q(queries.CollectionLock), collection)
+	if err := mustAffect(res, err, "Collection "+collection); err != nil {
 		return err
 	}
 	if _, ok := source.Lookup(collection); ok {
@@ -230,7 +231,7 @@ func (s *sqliteStore) writeDocs(ctx context.Context, collection string, fn func(
 	if err := fn(&w); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return sqlTx.Commit()
 }
 
 // logAction schreibt die Zeile eines Dokuments in actions: Account und
@@ -411,6 +412,35 @@ func (s *sqliteStore) PutDocument(ctx context.Context, collection, name, content
 		}
 		var err error
 		res, err = w.put(ctx, collection, in)
+		return err
+	})
+	if err != nil {
+		return PutResult{}, err
+	}
+	return res, nil
+}
+
+func (s *sqliteStore) CreateDocument(ctx context.Context, collection, name, content string) (PutResult, error) {
+	in := DocumentInput{Name: name, Content: content}
+	if err := checkDocumentInput(in); err != nil {
+		return PutResult{}, err
+	}
+	var res PutResult
+	err := s.writeDocs(ctx, collection, func(w *docTx) error {
+		_, err := liveDocument(ctx, w.tx, collection, name)
+		if err == nil {
+			return &kindError{ErrNameTaken, fmt.Sprintf("Dokument %s gibt es in %s schon", name, collection)}
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		if contract.IsGenerated(name) {
+			return generatedByAdmin(collection, name, "anlegen")
+		}
+		if contract.ReservedDirOf(name) != "" {
+			return reservedDir(name, fmt.Sprintf("Dokument %s in %s anlegen", name, collection))
+		}
+		res, err = w.create(ctx, collection, in)
 		return err
 	})
 	if err != nil {

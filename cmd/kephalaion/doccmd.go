@@ -17,7 +17,7 @@ import (
 )
 
 const hubDocUsage = `Aufruf:
-  kephalaion hub doc put  <collection> <name> [--file pfad]
+  kephalaion hub doc put  <collection> <name> [--file pfad] [--create]
   kephalaion hub doc get  <collection> <name>
   kephalaion hub doc list <collection> [verzeichnis] [--json [--recursive] [--frontmatter]]
   kephalaion hub doc rm   <collection> <name>
@@ -41,6 +41,9 @@ und steht im Protokoll (actions) als admin.
 
 Optionen:
   --file pfad    Inhalt aus dieser Datei statt von der Standardeingabe (put)
+  --create       nur anlegen, nie ersetzen (put); eine Löschmarke hindert nicht.
+                 Exit 0: angelegt, 1: Betriebsfehler, 2: Aufruffehler,
+                 3: unbekannte Collection, 4: Name bereits belegt
   --json         maschinenlesbare Liste; unbekannte Collection: Exit 3 mit JSON
   --recursive    nur mit --json: nur Dokumente, auch in Unterverzeichnissen
   --frontmatter  nur mit --json: Frontmatter der Markdown-Dokumente als JSON
@@ -73,20 +76,7 @@ func runHubDoc(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	u := hubDocUsage
 	return dispatch("hub doc", u, args, stdout, stderr, map[string]func([]string) int{
 		"put": func(a []string) int {
-			c := newCommand("hub doc put", u, stdout, stderr, "<collection>", "<name>")
-			file := c.fs.String("file", "", "")
-			return c.hubDo(a, func(ctx context.Context, s hubstore.Store, pos []string) error {
-				content, err := readContent(*file, stdin)
-				if err != nil {
-					return err
-				}
-				r, err := s.PutDocument(ctx, pos[0], pos[1], content)
-				if err != nil {
-					return err
-				}
-				fmt.Fprintf(stdout, "Dokument %s in %s %s (Revision %d, id %s).\n", pos[1], pos[0], r.Outcome, r.Revision, r.ID)
-				return nil
-			})
+			return runHubDocPut(a, stdin, stdout, stderr)
 		},
 		"get": func(a []string) int {
 			c := newCommand("hub doc get", u, stdout, stderr, "<collection>", "<name>")
@@ -114,6 +104,46 @@ func runHubDoc(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			})
 		},
 	})
+}
+
+func runHubDocPut(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	c := newCommand("hub doc put", hubDocUsage, stdout, stderr, "<collection>", "<name>")
+	file := c.fs.String("file", "", "")
+	create := c.fs.Bool("create", false, "")
+	pos, code, ok := c.parse(args)
+	if !ok {
+		return code
+	}
+	ctx := context.Background()
+	s, err := c.openHub(ctx)
+	if err != nil {
+		return c.fail(err)
+	}
+	defer s.Close()
+	content, err := readContent(*file, stdin)
+	if err != nil {
+		return c.fail(err)
+	}
+	collection, name := pos[0], pos[1]
+	var r hubstore.PutResult
+	if *create {
+		r, err = s.CreateDocument(ctx, collection, name, content)
+		switch {
+		case errors.Is(err, hubstore.ErrNotFound):
+			c.fail(err)
+			return 3
+		case errors.Is(err, hubstore.ErrNameTaken):
+			c.fail(err)
+			return 4
+		}
+	} else {
+		r, err = s.PutDocument(ctx, collection, name, content)
+	}
+	if err != nil {
+		return c.fail(err)
+	}
+	fmt.Fprintf(stdout, "Dokument %s in %s %s (Revision %d, id %s).\n", name, collection, r.Outcome, r.Revision, r.ID)
+	return 0
 }
 
 // readContent liest den Inhalt für put aus einer Datei oder von stdin, nie

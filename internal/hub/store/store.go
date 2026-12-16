@@ -194,6 +194,9 @@ type Store interface {
 	// unter docs/ index.md oder README.md als Verzeichnis nutzte
 	// (contract.ReservedDirOf).
 	PutDocument(ctx context.Context, collection, name, content string) (PutResult, error)
+	// CreateDocument legt als Admin nur neu an. Ein lebendes Dokument unter
+	// dem Namen ist ErrNameTaken; eine Löschmarke hindert die Anlage nicht.
+	CreateDocument(ctx context.Context, collection, name, content string) (PutResult, error)
 	// Document liest ein lebendes Dokument; eine Löschmarke gilt als nicht
 	// vorhanden.
 	Document(ctx context.Context, collection, name string) (Document, error)

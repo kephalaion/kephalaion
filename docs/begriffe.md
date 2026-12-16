@@ -521,6 +521,9 @@ Ausführlich: [`konzept.md`](konzept.md).
   ersetzt (Admin-Upsert; unveränderter Inhalt zählt keine Revision), `rm` setzt eine
   Löschmarke. Am Node liest `kephalaion node doc list|get <hub>:<collection> …` aus der
   Replica, ohne Löschmarken und `SYSTEM:`-Zeilen.
+- **`--create`** — `hub doc put --create` legt als Admin nur neu an, ohne ein lebendes
+  Dokument zu ersetzen. Eine Löschmarke hindert nicht. Exit-Codes: 0 Anlage, 1 Betriebsfehler,
+  2 Aufruffehler, 3 unbekannte Collection, 4 belegter Name. Ohne Schalter bleibt `put` ein Upsert.
 - **`--json`** — maschinenlesbare Ausgabe für `hub collection list`, `hub account list`
   und `hub doc list`. Nur in der JSON-Dokumentliste: **`--recursive`** für alle Dokumente
   unter dem Präfix statt direkter Dokumente und Unterverzeichnisse; **`--frontmatter`** für

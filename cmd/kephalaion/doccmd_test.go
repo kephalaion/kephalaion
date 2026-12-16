@@ -73,6 +73,33 @@ func TestHubDocFlow(t *testing.T) {
 	runT(t, "hub", "--help").want(t, 0, "hub doc put", "hub import")
 }
 
+func TestHubDocPutCreate(t *testing.T) {
+	dir := isolate(t)
+	c := "--config=" + setup(t, dir)
+	runT(t, "hub", "collection", "add", "team-x", c).want(t, 0)
+
+	runIn(t, "eins", "hub", "doc", "put", "team-x", "a.md", "--create", c).
+		want(t, 0, "Dokument a.md in team-x angelegt (Revision 1, id ")
+	r := runIn(t, "zwei", "hub", "doc", "put", "team-x", "a.md", "--create", c)
+	r.want(t, 4)
+	if r.out != "" || !strings.Contains(r.errOut, "Dokument a.md gibt es in team-x schon") {
+		t.Errorf("belegter Name: stdout %q, stderr %q", r.out, r.errOut)
+	}
+	r = runT(t, "hub", "doc", "get", "team-x", "a.md", c)
+	r.want(t, 0)
+	if r.out != "eins" {
+		t.Errorf("Inhalt nach Ablehnung: %q", r.out)
+	}
+	r = runIn(t, "x", "hub", "doc", "put", "fehlt", "a.md", "--create", c)
+	r.want(t, 3)
+	if r.out != "" || !strings.Contains(r.errOut, "Collection fehlt gibt es nicht") {
+		t.Errorf("unbekannte Collection: stdout %q, stderr %q", r.out, r.errOut)
+	}
+	runIn(t, "x", "hub", "doc", "put", "team-x", "a.md/b.md", "--create", c).want(t, 1, "zugleich")
+	runT(t, "hub", "doc", "put", "team-x", "--create", c).want(t, 2, "Es fehlt: <name>")
+	runT(t, "hub", "doc", "put", "--help").want(t, 0, "--create", "3: unbekannte Collection", "4: Name bereits belegt")
+}
+
 func TestHubImport(t *testing.T) {
 	dir := isolate(t)
 	c := "--config=" + setup(t, dir)
