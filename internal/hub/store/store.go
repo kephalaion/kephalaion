@@ -201,6 +201,11 @@ type Store interface {
 	// Unterverzeichnissen, "" für alle), nach Name sortiert, ohne
 	// SYSTEM:-Zeilen.
 	Documents(ctx context.Context, collection, dir string) ([]Document, error)
+	// ListDocuments reicht lebende Dokumente nach Name an visit weiter,
+	// ohne SYSTEM:-Zeilen. Ohne recursive erscheinen tiefere Dokumente nur
+	// einmal als direktes Unterverzeichnis (Directory ist dann true).
+	// Mit withFrontmatter wird je sichtbarer Markdown-Datei der Anfang gelesen.
+	ListDocuments(ctx context.Context, collection, dir string, recursive, withFrontmatter bool, visit func(DocumentListEntry)) error
 	// DeleteDocument setzt eine Löschmarke: Inhalt NULL, deleted = 1, neue
 	// Revision.
 	DeleteDocument(ctx context.Context, collection, name string) (Document, error)
@@ -278,6 +283,8 @@ var queries = struct {
 	DocumentByID       string
 	DocumentsAll       string
 	DocumentsInDir     string
+	DocumentListAll    string
+	DocumentListInDir  string
 	DocumentLiveCount  string
 	DocumentsUnderLive string
 	DocumentInsert     string
@@ -380,6 +387,8 @@ var queries = struct {
 		WHERE collection = $1 AND deleted = 0 AND name >= $2 AND name < $3
 		AND substr(name, 1, 7) <> 'SYSTEM:'
 		ORDER BY name`,
+	DocumentListAll:   documentListSelect + ` WHERE c.name = $1 ORDER BY d.name`,
+	DocumentListInDir: documentListSelect + ` AND d.name >= $6 AND d.name < $7 WHERE c.name = $1 ORDER BY d.name`,
 	DocumentLiveCount: `SELECT COUNT(*) FROM documents
 		WHERE collection = $1 AND name = $2 AND deleted = 0`,
 	DocumentsUnderLive: `SELECT COUNT(*) FROM documents

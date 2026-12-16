@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -13,7 +14,7 @@ import (
 
 const hubAccountUsage = `Aufruf:
   kephalaion hub account add    <name> [--user user] [--description text]
-  kephalaion hub account list   [--user user]
+  kephalaion hub account list   [--user user] [--json]
   kephalaion hub account show   <name>
   kephalaion hub account set    <name> [--user user] [--description text]
   kephalaion hub account rm     <name>
@@ -74,6 +75,7 @@ Optionen:
   --user user          User des Accounts (add: ohne Angabe der Name des
                        Accounts; list: nur die Accounts dieses Users)
   --description text   Kurzbeschreibung
+  --json               maschinenlesbare Liste mit expliziten Grants (list)
   --write              Recht write (bei grant)
   --supersede          Recht supersede (bei grant)
   --vendor name        Scope vendor/<name> (bei grant, wiederholbar); <name>
@@ -119,6 +121,7 @@ func runHubAccount(args []string, stdout, stderr io.Writer) int {
 		},
 		"list": func(a []string) int {
 			c := newCommand("hub account list", u, stdout, stderr)
+			asJSON := c.fs.Bool("json", false, "")
 			user := c.fs.String("user", "", "")
 			return c.hubDo(a, func(ctx context.Context, s hubstore.Store, _ []string) error {
 				var accounts []hubstore.Account
@@ -133,6 +136,9 @@ func runHubAccount(args []string, stdout, stderr io.Writer) int {
 				}
 				if err != nil {
 					return err
+				}
+				if *asJSON {
+					return printAccountsJSON(stdout, accounts)
 				}
 				if len(accounts) == 0 {
 					if c.isSet("user") {
@@ -294,4 +300,30 @@ func rightsSummary(rights []hubstore.AccountRight) string {
 		parts = append(parts, fmt.Sprintf("%s (%s)", r.Collection, r.Rights))
 	}
 	return strings.Join(parts, ", ")
+}
+
+type hubAccountJSON struct {
+	Name        string         `json:"name"`
+	User        string         `json:"user"`
+	Locked      bool           `json:"locked"`
+	Description string         `json:"description"`
+	Collections []hubGrantJSON `json:"collections"`
+}
+
+type hubGrantJSON struct {
+	Collection string   `json:"collection"`
+	Rights     []string `json:"rights"`
+	Dirs       []string `json:"dirs"`
+}
+
+func printAccountsJSON(w io.Writer, accounts []hubstore.Account) error {
+	rows := make([]hubAccountJSON, 0, len(accounts))
+	for _, acc := range accounts {
+		grants := make([]hubGrantJSON, 0, len(acc.Rights))
+		for _, grant := range acc.Rights {
+			grants = append(grants, hubGrantJSON{Collection: grant.Collection, Rights: grant.Rights.List(), Dirs: append([]string{}, grant.Rights.Dirs...)})
+		}
+		rows = append(rows, hubAccountJSON{Name: acc.Name, User: acc.User, Locked: acc.Locked, Description: acc.Description, Collections: grants})
+	}
+	return json.NewEncoder(w).Encode(rows)
 }

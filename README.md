@@ -717,6 +717,15 @@ und Nodes bleiben in der Kommandozeile (`hub account …`).
   nie 401 — siehe
   [`docs/installation.md`](docs/installation.md), „Hub für Nodes anderer Rechner“.
 
+### Hub-Listen für Skripte
+
+`kephalaion hub collection list --json`, `kephalaion hub account list --json` und
+`kephalaion hub doc list <collection> --json` liefern maschinenlesbare Daten direkt am Hub.
+Die Dokumentliste kann mit `--recursive` Unterverzeichnisse durchlaufen und mit `--frontmatter`
+das Frontmatter der gelisteten Markdown-Dokumente ausgeben. Ohne `--frontmatter` liest
+sie im JSON-Modus nur Metadaten. Ohne `--json` bleibt die Textausgabe unverändert.
+Felder, Leserechte und Exit-Codes: [JSON-Listen am Hub](docs/installation.md#json-listen-am-hub).
+
 ### Dokumente einspielen und abgleichen
 
 Der ganze Weg auf einem Rechner, mit Hub und Node in derselben config: Der Hub nimmt

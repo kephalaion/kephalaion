@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +18,7 @@ import (
 
 const hubCollectionUsage = `Aufruf:
   kephalaion hub collection add  <name> [--description text] [--public]
-  kephalaion hub collection list
+  kephalaion hub collection list [--json]
   kephalaion hub collection show <name>
   kephalaion hub collection set  <name> [--description text] [--public[=false]]
   kephalaion hub collection fetch <name>
@@ -69,6 +70,7 @@ admin.
 Optionen:
   --description text   Kurzbeschreibung
   --public             öffentlich; bei set mit --public=false wieder nicht
+  --json               maschinenlesbare Liste mit Repo-URL als Quelle (list)
   --config pfad        Ort der config (siehe kephalaion hub init --help)
 `
 
@@ -152,10 +154,14 @@ func runHubCollection(args []string, stdout, stderr io.Writer) int {
 		},
 		"list": func(a []string) int {
 			c := newCommand("hub collection list", u, stdout, stderr)
+			asJSON := c.fs.Bool("json", false, "")
 			return c.hubDo(a, func(ctx context.Context, s hubstore.Store, _ []string) error {
 				colls, err := s.Collections(ctx)
 				if err != nil {
 					return err
+				}
+				if *asJSON {
+					return printCollectionsJSON(stdout, colls)
 				}
 				if len(colls) == 0 {
 					fmt.Fprintln(stdout, "Keine Collections.")
@@ -565,4 +571,20 @@ func lockState(locked bool) string {
 
 func formatMillis(ms int64) string {
 	return time.UnixMilli(ms).Local().Format("2006-01-02 15:04")
+}
+
+type hubCollectionJSON struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Public      bool   `json:"public"`
+	Source      string `json:"source"`
+}
+
+func printCollectionsJSON(w io.Writer, colls []hubstore.Collection) error {
+	rows := make([]hubCollectionJSON, 0, len(colls))
+	for _, col := range colls {
+		src, _ := source.Lookup(col.Name)
+		rows = append(rows, hubCollectionJSON{Name: col.Name, Description: col.Description, Public: col.IsPublic(), Source: src.Git})
+	}
+	return json.NewEncoder(w).Encode(rows)
 }

@@ -19,7 +19,7 @@ import (
 const hubDocUsage = `Aufruf:
   kephalaion hub doc put  <collection> <name> [--file pfad]
   kephalaion hub doc get  <collection> <name>
-  kephalaion hub doc list <collection> [verzeichnis]
+  kephalaion hub doc list <collection> [verzeichnis] [--json [--recursive] [--frontmatter]]
   kephalaion hub doc rm   <collection> <name>
 
 Kommandos:
@@ -41,6 +41,9 @@ und steht im Protokoll (actions) als admin.
 
 Optionen:
   --file pfad    Inhalt aus dieser Datei statt von der Standardeingabe (put)
+  --json         maschinenlesbare Liste; unbekannte Collection: Exit 3 mit JSON
+  --recursive    nur mit --json: nur Dokumente, auch in Unterverzeichnissen
+  --frontmatter  nur mit --json: Frontmatter der Markdown-Dokumente als JSON
   --config pfad  Ort der config (siehe kephalaion hub init --help)
 `
 
@@ -97,23 +100,7 @@ func runHubDoc(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			})
 		},
 		"list": func(a []string) int {
-			c := newCommand("hub doc list", u, stdout, stderr, "<collection>")
-			c.optional = 1
-			return c.hubDo(a, func(ctx context.Context, s hubstore.Store, pos []string) error {
-				dir := ""
-				if len(pos) > 1 {
-					dir = pos[1]
-				}
-				docs, err := s.Documents(ctx, pos[0], dir)
-				if err != nil {
-					return err
-				}
-				listed := make([]listedDoc, 0, len(docs))
-				for _, d := range docs {
-					listed = append(listed, listedDoc{d.Name, d.Revision, d.UpdatedAt, d.UpdatedBy})
-				}
-				return printListing(stdout, pos[0], dir, listed)
-			})
+			return runHubDocList(a, stdout, stderr)
 		},
 		"rm": func(a []string) int {
 			c := newCommand("hub doc rm", u, stdout, stderr, "<collection>", "<name>")

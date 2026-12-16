@@ -2158,6 +2158,65 @@ eigene Dateien für andere Supervisoren gibt es nicht. `kephalaion status` zeigt
 
 ## Für Automatisierung (Ansible, KI)
 
+### JSON-Listen am Hub
+
+Diese Befehle lesen als Admin am Hub direkt aus der Hub-Datenbank. Ohne `--json` geben
+sie wie bisher Text aus. Im JSON-Modus steht bei Erfolg (Exit 0) genau ein JSON-Wert auf
+stdout. Alle angegebenen Felder sind Pflicht, sofern nicht anders vermerkt. Leere Arrays
+sind `[]`, nie `null`. Die JSON-Form wird nur additiv erweitert; Clients sollen unbekannte
+Felder ignorieren.
+
+- `kephalaion hub collection list --json` gibt ein Array von Objekten aus. `name` und
+  `description` sind Strings, `public` ist ein Boolean und `source` ist ein String: die
+  konfigurierte Repo-URL oder `""` ohne Quelle. Eine Collection mit Quelle ist auch für
+  Admins nicht beschreibbar.
+- `kephalaion hub account list [--user <user>] --json` gibt ein Array von Objekten aus.
+  `name`, `user` und `description` sind Strings, `locked` ist ein Boolean. `collections`
+  ist ein Array der expliziten Grants; jeder Grant hat `collection` (String), `rights`
+  (String-Array wie in MCP `whoami`: `read`, gegebenenfalls `write`, `supersede`,
+  `vendor/<name>` und `dir <pfad>/`) und `dirs` (String-Array der Verzeichnis-Scopes ohne
+  abschließenden Schrägstrich). Öffentliche Collections ohne expliziten Grant werden nicht
+  ergänzt. Bei gesperrten Accounts sind die Grants gespeichert, aber nicht wirksam.
+  Tokens und Token-Hashes fehlen.
+- `kephalaion hub doc list <collection> [verzeichnis] --json [--recursive] [--frontmatter]`
+  gibt ein Objekt mit `collection` und `dir` (Strings) sowie `entries` (Array) aus. `dir`
+  ist relativ zur Collection, ohne abschließenden Schrägstrich; die Wurzel ist `""`. Auch
+  alle Werte von `name` sind relativ zur **Collection**, nicht zu `dir`.
+
+**Lesbarkeit am Hub:** Die Ziel-Collection muss existieren. Mindestens ein ungesperrter
+Account des Users muss sie lesen dürfen: Entweder ist `public` wahr oder dieser Account hat
+für die Collection einen expliziten Grant mit `read`. Gibt es keinen oder nur gesperrte
+Accounts, kann der User auch öffentliche Collections nicht lesen. Vendor- und
+Verzeichnis-Scopes sind keine eigenständigen Leserechte. Die Lesbarkeit auf einem Node
+setzt zusätzlich voraus, dass der Account sich dort am Hub anmelden kann und der Node die
+Collection führt.
+
+**Dokumentliste:** Ohne `--recursive` enthält `entries` die direkten Dokumente und jedes
+direkte Unterverzeichnis einmal. Mit `--recursive` enthält es nur Dokumente, in allen Tiefen
+unter `dir`. Ein Verzeichnisobjekt hat nur `kind: "directory"` und `name` (String ohne
+abschließenden Schrägstrich). Ein Dokumentobjekt hat `kind: "document"`, `name` und `id`
+(Strings), `revision` (Ganzzahl) und `updated` (Objekt mit `at`, einem RFC-3339-Zeitstempel,
+und `by`, dem Namen des letzten Bearbeiters, beide Strings). Löschmarken und `SYSTEM:`-Zeilen
+bleiben unsichtbar. Die Liste prüft die Existenz der Collection und liest die Dokumente
+im selben Datenbankstand. Verzeichnisse sind virtuelle Präfixe; in einer vorhandenen
+Collection liefert ein gültiges Präfix ohne Treffer `entries: []`, auch wenn dort nie ein
+Dokument lag.
+
+Mit `--frontmatter` trägt ein Markdown-Dokument (`.md`) optional `frontmatter` (JSON-Objekt
+nach derselben Dokument-Konvention wie MCP `list`) oder `frontmatter_error` (String mit
+kurzem Grund). Fehlerhaftes Frontmatter bricht die Liste nicht ab. Ohne Flag, ohne
+Frontmatter, bei anderen Dateitypen oder bei Verzeichnissen fehlen beide Felder.
+Ohne `--frontmatter` liest die JSON-Liste nur Metadaten. Mit dem Flag wird der
+Inhaltsanfang nur für Markdown-Dokumente ausgewertet, die selbst in der Liste erscheinen.
+`--recursive` und `--frontmatter` sind nur mit `--json` gültig.
+
+**Fehler:** Für eine unbekannte Collection liefert `hub doc list` im JSON-Modus Exit 3 und
+auf stdout genau ein Fehlerobjekt mit den Strings `code` (`"collection_not_found"`),
+`collection` und `message`, kein Listenobjekt. Sonstige Fehler liefern kein JSON auf stdout,
+sondern eine Diagnose auf stderr: Exit 1 bei Betriebsfehlern, Exit 2 bei Aufruffehlern.
+
+### Feste Angaben
+
 Feste Angaben, die sich nicht ohne Hinweis im Release ändern:
 
 | Angabe | Wert |

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/oklog/ulid/v2"
+
+	"github.com/kephalaion/kephalaion/internal/frontmatter"
 )
 
 // newDocStore legt einen Hub mit den Collections a und b an.
@@ -292,6 +294,77 @@ func TestDocumentsList(t *testing.T) {
 	}
 	if _, err := s.Document(ctx, "a", "SYSTEM:A:kleist"); err == nil {
 		t.Error("SYSTEM:-Zeile über Document lesbar")
+	}
+}
+
+func TestDocumentListHeads(t *testing.T) {
+	ctx := context.Background()
+	s := newDocStore(t)
+	prefix := "briefe-\u00e4/"
+	body := "---\ntitle: Brief\n---\n" + strings.Repeat("x", 2*frontmatter.MaxBytes)
+	for _, name := range []string{"a.Md", "done/a.md", "done/b.md", "z.txt"} {
+		if _, err := s.PutDocument(ctx, "a", prefix+name, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		recursive, withFrontmatter bool
+		want                       string
+	}{
+		{false, false, "a.Md done/ z.txt"},
+		{false, true, "a.Md+ done/ z.txt"},
+		{true, false, "a.Md done/a.md done/b.md z.txt"},
+		{true, true, "a.Md+ done/a.md+ done/b.md+ z.txt"},
+	} {
+		var names []string
+		err := s.ListDocuments(ctx, "a", prefix, tc.recursive, tc.withFrontmatter, func(d DocumentListEntry) {
+			name := strings.TrimPrefix(d.Name, prefix)
+			if d.Directory {
+				name += "/"
+			}
+			if len(d.FrontmatterHead) != 0 {
+				name += "+"
+				if string(d.FrontmatterHead) != body[:frontmatter.MaxBytes] {
+					t.Errorf("%s: falscher Inhaltsanfang (%d Bytes)", d.Name, len(d.FrontmatterHead))
+				}
+			}
+			names = append(names, name)
+		})
+		if got := strings.Join(names, " "); err != nil || got != tc.want {
+			t.Errorf("recursive=%t frontmatter=%t: %q, erwartet %q (%v)", tc.recursive, tc.withFrontmatter, got, tc.want, err)
+		}
+	}
+}
+
+func TestDocumentListDuringSourceRemoval(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	const collection = "k-playbook"
+	if err := s.AddCollection(ctx, collection, "", false); err != nil {
+		t.Fatal(err)
+	}
+	insertRaw(t, s, collection, "docs/a.md", false)
+	insertRaw(t, s, collection, "docs/b.md", false)
+
+	unexpected := func(d DocumentListEntry) { t.Fatalf("unerwarteter Eintrag: %+v", d) }
+	if err := s.ListDocuments(ctx, collection, "leer", true, false, unexpected); err != nil {
+		t.Fatalf("leeres Präfix vor rm: %v", err)
+	}
+	var names []string
+	err := s.ListDocuments(ctx, collection, "docs", true, false, func(d DocumentListEntry) {
+		names = append(names, d.Name)
+		if len(names) == 1 {
+			// Im WAL-Modus kann rm committen, während die Liste noch liest.
+			if err := s.RemoveCollection(ctx, collection); err != nil {
+				t.Fatalf("rm während der Liste: %v", err)
+			}
+		}
+	})
+	if got := strings.Join(names, " "); err != nil || got != "docs/a.md docs/b.md" {
+		t.Fatalf("laufende Liste nach rm: %q, Fehler: %v", got, err)
+	}
+	if err := s.ListDocuments(ctx, collection, "docs", true, false, unexpected); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("neue Liste nach rm: %v, erwartet ErrNotFound", err)
 	}
 }
 
